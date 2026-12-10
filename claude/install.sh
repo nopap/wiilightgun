@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Installation utilisateur (Bazzite / Fedora Atomic compatible : rien n'est écrit dans /usr).
+set -euo pipefail
+cd "$(dirname "$0")"
+APP="$HOME/.local/share/wiilightgun"
+python3 -m venv "$APP/venv"
+"$APP/venv/bin/pip" install --upgrade pip >/dev/null
+"$APP/venv/bin/pip" install .
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+ln -sf "$APP/venv/bin/wiilightgun" "$HOME/.local/bin/wiilightgun"
+sed "s#@BIN@#$HOME/.local/bin/wiilightgun#" packaging/wiilightgun.desktop > "$HOME/.local/share/applications/wiilightgun.desktop"
+"$APP/venv/bin/wiilightgun" config >/dev/null
+
+echo
+echo "Règle udev + chargement de uinput (demande sudo ; /etc est modifiable sur Bazzite) :"
+sudo install -m 644 packaging/70-wiilightgun.rules /etc/udev/rules.d/70-wiilightgun.rules
+sudo install -m 644 packaging/uinput.conf /etc/modules-load.d/uinput.conf
+sudo modprobe uinput || true
+sudo udevadm control --reload && sudo udevadm trigger
+echo
+echo "OK. Appairez la Wiimote (Bluetooth), puis : wiilightgun doctor   et   wiilightgun gui --calibrate"
+echo "(si « wiilightgun » est introuvable : ajoutez ~/.local/bin au PATH)"

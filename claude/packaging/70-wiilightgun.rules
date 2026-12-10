@@ -1,0 +1,3 @@
+# Accès utilisateur (session locale) à la Wiimote et à /dev/uinput, sans sudo.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Nintendo Wii Remote*", TAG+="uaccess"

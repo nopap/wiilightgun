@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=wiilightgun
+Comment=Pistolet lumineux Wiimote
+Exec=@BIN@ gui
+Icon=input-gaming
+Categories=Game;Utility;
+Terminal=false
