@@ -25,7 +25,7 @@ wm: Optional[Wiimote] = None
 led_cfg = load_led_config()
 app_cfg = load_app_config()
 solver = PointerSolver(led_cfg)
-solver.smoothing = app_cfg.smoothing
+# 1€ filter is configured via PointerSolver defaults
 
 mouse: Optional[AbsoluteMouse] = None
 mapper: Optional[ButtonMapper] = None
@@ -63,10 +63,10 @@ def on_wiimote(state: WiimoteState):
 # ---------------------------------------------------------------------------
 def update_status():
     if connected:
-        dpg.set_value("status_text", "Wiimote connecté ✓")
+        dpg.set_value("status_text", "Wiimote connected ✓")
         dpg.configure_item("status_text", color=(100, 255, 100))
     else:
-        dpg.set_value("status_text", "Wiimote non connecté – appuyez 1+2")
+        dpg.set_value("status_text", "Wiimote not connected – press 1+2")
         dpg.configure_item("status_text", color=(255, 180, 80))
 
     # IR visualization
@@ -88,24 +88,24 @@ def update_status():
         cy = 80 + (1.0 - current_pos[1]) * 270
         dpg.configure_item("cross_h", p1=(cx - 18, cy), p2=(cx + 18, cy), show=True)
         dpg.configure_item("cross_v", p1=(cx, cy - 18), p2=(cx, cy + 18), show=True)
-        dpg.set_value("pos_text", f"Position : {current_pos[0]:.3f} , {current_pos[1]:.3f}")
+        dpg.set_value("pos_text", f"Position: {current_pos[0]:.3f} , {current_pos[1]:.3f}")
     else:
         dpg.configure_item("cross_h", show=False)
         dpg.configure_item("cross_v", show=False)
-        dpg.set_value("pos_text", "Position : —")
+        dpg.set_value("pos_text", "Position: —")
 
 
 def connect_thread():
     global wm, connected
-    dpg.set_value("status_text", "Recherche du Wiimote… (appuyez 1+2)")
+    dpg.set_value("status_text", "Looking for Wiimote… (press 1+2)")
     found = find_and_connect(timeout=15.0)
     if found:
         wm = found
         wm.start(on_wiimote)
         connected = True
-        dpg.set_value("status_text", "Wiimote connecté ✓")
+        dpg.set_value("status_text", "Wiimote connected ✓")
     else:
-        dpg.set_value("status_text", "Échec de connexion – réessayez")
+        dpg.set_value("status_text", "Connection failed – try again")
 
 
 def start_connect():
@@ -132,7 +132,7 @@ def start_mouse_emulation():
     mouse = AbsoluteMouse(width, height, name=app_cfg.mouse_name)
     mapper = ButtonMapper(app_cfg.button_map)
     mapper.set_mouse(mouse)
-    dpg.set_value("emu_status", f"Émulation active ({width}×{height})")
+    dpg.set_value("emu_status", f"Emulation active ({width}×{height})")
     print(f"[App] Mouse emulation started {width}x{height}")
 
 
@@ -144,7 +144,7 @@ def stop_mouse_emulation():
     if mouse:
         mouse.close()
         mouse = None
-    dpg.set_value("emu_status", "Émulation arrêtée")
+    dpg.set_value("emu_status", "Emulation stopped")
 
 
 # ---------------------------------------------------------------------------
@@ -165,25 +165,25 @@ def start_calibration():
 
 def update_calib_ui():
     messages = [
-        "Étape 1/5 – Placez le Wiimote de façon stable et appuyez sur B quand vous êtes prêt.\n"
-        "Les 4 LEDs IR doivent être visibles.",
-        "Étape 2/5 – Pointez le centre de l’écran et maintenez B 1 seconde.",
-        "Étape 3/5 – Pointez le coin SUPÉRIEUR GAUCHE et maintenez B.",
-        "Étape 4/5 – Pointez le coin SUPÉRIEUR DROIT et maintenez B.",
-        "Étape 5/5 – Pointez le coin INFÉRIEUR DROIT et maintenez B.\n"
-        "(Le coin inférieur gauche sera calculé automatiquement)",
+        "Step 1/5 – Hold the Wiimote steady and press B when ready.\n"
+        "All 4 IR LEDs should be visible.",
+        "Step 2/5 – Aim at the center of the screen and hold B for 1 second.",
+        "Step 3/5 – Aim at the TOP-LEFT corner and hold B.",
+        "Step 4/5 – Aim at the TOP-RIGHT corner and hold B.",
+        "Step 5/5 – Aim at the BOTTOM-RIGHT corner and hold B.\n"
+        "(The bottom-left corner will be computed automatically)",
     ]
     if calib_step < len(messages):
         dpg.set_value("calib_msg", messages[calib_step])
     else:
-        dpg.set_value("calib_msg", "Calibration terminée !")
+        dpg.set_value("calib_msg", "Calibration complete!")
 
 
 def calib_next():
     global calib_step, calib_points, led_cfg
 
     if current_pos is None:
-        dpg.set_value("calib_msg", "Aucune position valide – vérifiez que les LEDs sont visibles")
+        dpg.set_value("calib_msg", "No valid position – check that the LEDs are visible")
         return
 
     if calib_step == 0:
@@ -209,7 +209,7 @@ def calib_next():
             print("[Calib] Points collected:", calib_points)
             # Keep existing LED layout, just save
             save_led_config(led_cfg)
-            dpg.set_value("calib_msg", "Calibration enregistrée !\nVous pouvez fermer le wizard.")
+            dpg.set_value("calib_msg", "Calibration saved!\nYou can close the wizard.")
         return
 
     update_calib_ui()
@@ -223,7 +223,7 @@ def finish_calibration():
 def save_current_leds():
     """Manual LED position editor (advanced)."""
     save_led_config(led_cfg)
-    dpg.set_value("status_text", "Configuration LED sauvegardée")
+    dpg.set_value("status_text", "LED configuration saved")
 
 
 # ---------------------------------------------------------------------------
@@ -232,27 +232,27 @@ def save_current_leds():
 def build_ui():
     with dpg.window(tag="primary", label="Wii Lightgun – Bazzite", width=920, height=640):
         with dpg.group(tag="main_panel"):
-            dpg.add_text("Wii Lightgun moderne", color=(220, 220, 255))
+            dpg.add_text("Modern Wii Lightgun", color=(220, 220, 255))
             dpg.add_text("", tag="status_text")
             dpg.add_spacer(height=8)
 
             with dpg.group(horizontal=True):
-                dpg.add_button(label="Connecter Wiimote", callback=start_connect, width=180)
-                dpg.add_button(label="Démarrer émulation souris", callback=start_mouse_emulation, width=200)
-                dpg.add_button(label="Arrêter émulation", callback=stop_mouse_emulation, width=150)
-                dpg.add_button(label="Calibration guidée", callback=start_calibration, width=160)
+                dpg.add_button(label="Connect Wiimote", callback=start_connect, width=180)
+                dpg.add_button(label="Start mouse emulation", callback=start_mouse_emulation, width=200)
+                dpg.add_button(label="Stop emulation", callback=stop_mouse_emulation, width=150)
+                dpg.add_button(label="Guided calibration", callback=start_calibration, width=160)
 
             dpg.add_spacer(height=6)
             dpg.add_text("", tag="emu_status")
             dpg.add_text("", tag="pos_text")
 
             dpg.add_spacer(height=10)
-            dpg.add_text("Vue IR (blobs détectés) + Crosshair écran")
+            dpg.add_text("IR view (detected blobs) + Screen crosshair")
 
             with dpg.drawlist(width=880, height=320, tag="preview"):
                 # IR camera preview background
                 dpg.draw_rectangle((40, 60), (360, 320), color=(40, 60, 40), fill=(20, 35, 20))
-                dpg.draw_text((50, 40), "Caméra IR Wiimote", size=16, color=(180, 220, 180))
+                dpg.draw_text((50, 40), "Wiimote IR camera", size=16, color=(180, 220, 180))
 
                 for i in range(4):
                     dpg.draw_circle((0, 0), 8, color=(255, 80, 80), fill=(255, 60, 60),
@@ -261,25 +261,25 @@ def build_ui():
 
                 # Screen preview
                 dpg.draw_rectangle((400, 60), (880, 350), color=(60, 60, 100), fill=(25, 25, 45))
-                dpg.draw_text((410, 40), "Écran (position visée)", size=16, color=(180, 180, 255))
+                dpg.draw_text((410, 40), "Screen (aim position)", size=16, color=(180, 180, 255))
                 dpg.draw_line((0, 0), (0, 0), color=(255, 80, 80), thickness=2, tag="cross_h", show=False)
                 dpg.draw_line((0, 0), (0, 0), color=(255, 80, 80), thickness=2, tag="cross_v", show=False)
 
             dpg.add_spacer(height=10)
-            dpg.add_text("Astuce : sur Bazzite, pré-appairez le Wiimote avec bluetoothctl (pair + trust).")
-            dpg.add_text(f"Config enregistrée dans : {CONFIG_DIR}")
+            dpg.add_text("Tip: on Bazzite, pre-pair the Wiimote with bluetoothctl (pair + trust).")
+            dpg.add_text(f"Config stored in: {CONFIG_DIR}")
 
         # Calibration panel (hidden by default)
         with dpg.group(tag="calib_panel", show=False):
-            dpg.add_text("Calibration guidée", color=(255, 220, 120))
+            dpg.add_text("Guided calibration", color=(255, 220, 120))
             dpg.add_text("", tag="calib_msg", wrap=800)
             dpg.add_spacer(height=12)
             with dpg.group(horizontal=True):
-                dpg.add_button(label="Valider cette étape (B)", callback=calib_next, width=200)
-                dpg.add_button(label="Terminer / Retour", callback=finish_calibration, width=160)
+                dpg.add_button(label="Confirm this step (B)", callback=calib_next, width=200)
+                dpg.add_button(label="Finish / Back", callback=finish_calibration, width=160)
 
             dpg.add_spacer(height=8)
-            dpg.add_text("Pendant la calibration, regardez aussi les blobs IR ci-dessus.")
+            dpg.add_text("During calibration, also watch the IR blobs above.")
 
 
 def main_loop():

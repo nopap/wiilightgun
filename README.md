@@ -1,31 +1,32 @@
-# Wii Lightgun – version moderne pour Linux / Bazzite
+# Wii Lightgun – Modern Linux / Bazzite version
 
-Réécriture du projet [arpruss/wii-lightgun](https://github.com/arpruss/wii-lightgun) destinée à **Bazzite (Steam)** et aux distributions Linux modernes.
+Modern rewrite of [arpruss/wii-lightgun](https://github.com/arpruss/wii-lightgun) targeting **Bazzite (Steam)** and recent Linux distributions.
 
-## Principales améliorations
+## Key improvements
 
-- **hidapi forcé** (plus de pydbus / sockets)
-- Interface **Dear PyGui** (beaucoup plus moderne et agréable que Tkinter)
-- Wizard de calibration guidé étape par étape
-- Visualisation live des blobs IR + crosshair
-- Configuration en TOML claire
-- Structure de package propre (installable)
+- **hidapi forced** (no more pydbus / sockets)
+- **Dear PyGui** interface (much more modern and pleasant than Tkinter)
+- Guided step-by-step calibration wizard
+- Live IR blob visualization + crosshair
+- Full pose algorithms: Homography + P3P + P2PA
+- **1€ filter** for adaptive low-latency smoothing
+- Clean TOML configuration
+- Proper installable package structure
 
-## Prérequis Bazzite / Fedora
+## Bazzite / Fedora prerequisites
 
 ```bash
-# 1. Règles udev (à faire une seule fois)
+# 1. udev rules (once)
 sudo cp udev/99-wiilightgun.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 
-# Ajouter votre utilisateur au groupe input
+# Add your user to the input group
 sudo usermod -aG input $USER
-# → déconnexion / reconnexion nécessaire
+# → log out and back in required
 
-# 2. Dépendances système
+# 2. System dependencies
 sudo dnf install python3-devel python3-pip hidapi libusb1
-# (ou équivalent sur votre distro)
 ```
 
 ## Installation
@@ -37,7 +38,7 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-## Appairage du Wiimote (important avec hidapi)
+## Wiimote pairing (required with hidapi)
 
 ```bash
 bluetoothctl
@@ -45,70 +46,80 @@ power on
 agent on
 default-agent
 scan on
-# Appuyez 1+2 sur le Wiimote
+# Press 1+2 on the Wiimote
 pair XX:XX:XX:XX:XX:XX
 trust XX:XX:XX:XX:XX:XX
 connect XX:XX:XX:XX:XX:XX
 exit
 ```
 
-Le Wiimote doit être **déjà appairé et connecté** avant de lancer le programme.
+The Wiimote must already be **paired and connected** before launching the program.
 
-## Utilisation
+## Usage
 
 ```bash
 source .venv/bin/activate
 wiilightgun
 ```
 
-1. Cliquez **Connecter Wiimote** (ou laissez l’auto-connexion)
-2. Vérifiez que les 4 blobs IR apparaissent dans la vue caméra
-3. Lancez **Calibration guidée** la première fois
-4. Cliquez **Démarrer émulation souris**
-5. Lancez votre émulateur / jeu (RetroArch, etc.)
+1. Click **Connect Wiimote** (or let auto-connect run)
+2. Check that the 4 IR blobs appear in the camera view
+3. Run **Guided calibration** the first time
+4. Click **Start mouse emulation**
+5. Launch your emulator / game (RetroArch, etc.)
 
-### Raccourcis utiles
+### Default button mapping
 
-| Bouton Wiimote | Action par défaut |
-|----------------|-------------------|
-| B              | Clic gauche (tir) |
-| A              | Clic droit        |
-| +              | Entrée            |
-| Home           | Échap             |
-| 1 / 2          | Z / X             |
+| Wiimote button | Action          |
+|----------------|-----------------|
+| B              | Left click (fire) |
+| A              | Right click     |
+| +              | Enter           |
+| Home           | Escape          |
+| 1 / 2          | Z / X           |
 
-Vous pouvez modifier le mapping dans `~/.config/wiilightgun/config.toml`.
+You can change the mapping in `~/.config/wiilightgun/config.toml`.
 
 ## Calibration
 
-Le wizard vous guide pour pointer plusieurs points.  
-Les positions des LEDs IR autour de l’écran sont stockées dans :
+The wizard guides you through pointing several targets.  
+IR LED positions around the screen are stored in:
 
 ```
 ~/.config/wiilightgun/calibration.toml
 ```
 
-Pour un résultat optimal :
-- 4 LEDs IR (ou une barre sensor Wii classique + 2 LEDs supplémentaires)
-- LEDs bien visibles et pas trop proches des bords
-- Écran en 16:9 de préférence
+For best results:
+- 4 IR LEDs (or a classic Wii sensor bar + 2 extra LEDs)
+- LEDs clearly visible and not too close to the edges
+- 16:9 screen preferred
 
-## Notes Bazzite / Steam Deck-like
+## 1€ Filter
 
-- Fonctionne sous **Wayland** (KDE) grâce à uinput.
-- Steam Input peut parfois interférer : désactivez-le pour le jeu si besoin.
-- Si la souris absolue n’apparaît pas dans RetroArch, regardez les index de souris (`lightgun-mouse-index` ou équivalent).
+An adaptive low-pass filter (1€ filter) is used by default instead of a simple exponential moving average.
 
-## Limitations de cette version 0.2
+- Low speed → stronger filtering (less jitter)
+- High speed → weaker filtering (less lag)
 
-- La mathématique de pose est une version **simplifiée** (homographie 4 points + fallback 2 points).  
-  Les modes P3P / P2PA avancés de l’original ne sont pas encore portés.
-- Le wizard de calibration est volontairement plus simple et guidé.
-- Pas encore de support multi-Wiimote.
+You can tune it in code via `PointerSolver(min_cutoff=..., beta=...)`:
+- `min_cutoff` (default 1.5): lower = smoother when slow
+- `beta` (default 0.007): higher = less lag when moving fast
 
-Les contributions pour réintégrer le code de pose complet de arpruss sont les bienvenues.
+## Bazzite / Steam Deck-like notes
 
-## Licence
+- Works under **Wayland** (KDE) thanks to uinput.
+- Steam Input can sometimes interfere: disable it for the game if needed.
+- If the absolute mouse does not appear in RetroArch, check the mouse index.
 
-Inspiré du travail original d’arpruss.  
-Code réécrit – libre d’utilisation et de modification.
+## Current limitations (v0.2)
+
+- Multi-Wiimote not yet supported.
+- The calibration wizard is intentionally simpler and more guided than the original.
+- Advanced edge cases of the original P3P/P2PA code may still need fine-tuning.
+
+Contributions to further improve the pose math or the calibration UX are welcome.
+
+## License
+
+Inspired by the original work of arpruss.  
+Rewritten code – free to use and modify.

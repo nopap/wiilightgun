@@ -26,6 +26,7 @@ except ImportError:
 
 from .wiimote import IRBlob
 from .config import LEDConfig
+from .one_euro import OneEuroFilter2D
 
 FLOAT = np.float64
 
@@ -474,7 +475,10 @@ def pointer_position_34(
 @dataclass
 class PointerSolver:
     led: LEDConfig
-    smoothing: float = 0.15
+    # 1€ filter parameters (see one_euro.py)
+    min_cutoff: float = 1.5      # lower = smoother when slow
+    beta: float = 0.007          # higher = less lag when fast
+    d_cutoff: float = 1.0
     use_p3p: bool = True
     use_p2pa: bool = True
 
@@ -486,6 +490,7 @@ class PointerSolver:
     _last_quad: Optional[List] = field(default=None, init=False)
     _last_camera_pos: Optional[np.ndarray] = field(default=None, init=False)
     _accel_time: float = field(default=-1.0, init=False)
+    _filter: Optional["OneEuroFilter2D"] = field(default=None, init=False)
 
     def update_config(self, led_cfg: LEDConfig):
         self.led = led_cfg
@@ -587,10 +592,14 @@ class PointerSolver:
         x = max(0.0, min(1.0, pos[0]))
         y = max(0.0, min(1.0, pos[1]))
 
-        if self._last_pos is not None and self.smoothing > 0:
-            lx, ly = self._last_pos
-            x = lx * self.smoothing + x * (1.0 - self.smoothing)
-            y = ly * self.smoothing + y * (1.0 - self.smoothing)
+        # Apply 1€ filter (adaptive low-pass)
+        if self._filter is None:
+            self._filter = OneEuroFilter2D(
+                min_cutoff=self.min_cutoff,
+                beta=self.beta,
+                d_cutoff=self.d_cutoff,
+            )
+        x, y = self._filter((x, y))
 
         self._last_pos = (x, y)
         return self._last_pos

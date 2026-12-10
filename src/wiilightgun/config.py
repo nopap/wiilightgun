@@ -34,8 +34,7 @@ class LEDConfig:
 
 @dataclass
 class AppConfig:
-    smoothing: float = 0.15
-    rumble_on_trigger: bool = True
+        rumble_on_trigger: bool = True
     mouse_name: str = "WiiLightgun"
     button_map: dict = field(default_factory=lambda: {
         "b": "left",
@@ -94,8 +93,7 @@ def load_app_config() -> AppConfig:
         data = tomllib.load(f)
     app = data.get("app", {})
     return AppConfig(
-        smoothing=app.get("smoothing", 0.15),
-        rumble_on_trigger=app.get("rumble_on_trigger", True),
+                rumble_on_trigger=app.get("rumble_on_trigger", True),
         mouse_name=app.get("mouse_name", "WiiLightgun"),
         button_map=app.get("button_map", AppConfig().button_map),
     )
