@@ -1,0 +1,25 @@
+[project]
+name = "wiilightgun"
+version = "0.2.0"
+description = "Modern Wii Remote lightgun for Linux (Bazzite / Steam) with easy calibration"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "hidapi>=0.14",
+    "python-uinput>=0.11.2; sys_platform == 'linux'",
+    "dearpygui>=1.11",
+    "opencv-python-headless>=4.8",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.scripts]
+wiilightgun = "wiilightgun.gui.app:main"
+wiilightgun-calibrate = "wiilightgun.gui.app:main_calibrate"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wiilightgun"]
