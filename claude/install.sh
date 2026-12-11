@@ -5,7 +5,9 @@ cd "$(dirname "$0")"
 APP="$HOME/.local/share/wiilightgun"
 python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install --upgrade pip >/dev/null
-"$APP/venv/bin/pip" install .
+# wheels précompilées uniquement : Bazzite n'a ni gcc ni en-têtes noyau
+"$APP/venv/bin/pip" install --only-binary=:all: numpy evdev-binary PySide6-Essentials
+"$APP/venv/bin/pip" install --no-deps .
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
 ln -sf "$APP/venv/bin/wiilightgun" "$HOME/.local/bin/wiilightgun"
 sed "s#@BIN@#$HOME/.local/bin/wiilightgun#" packaging/wiilightgun.desktop > "$HOME/.local/share/applications/wiilightgun.desktop"

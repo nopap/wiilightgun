@@ -5,7 +5,7 @@ Réécriture complète de [arpruss/wii-lightgun](https://github.com/arpruss/wii-
 
 | | Original | wiilightgun 2 |
 |---|---|---|
-| Langage / GUI | Python 3 + Tk/pygame, OpenCV | Python 3.11+, **Qt 6 (PySide6)**, numpy seul |
+| Langage / GUI | Python 3 + Tk/pygame, OpenCV | Python 3.11+, **Qt 6 (PySide6)**, numpy seul, wheels précompilées (`evdev-binary`, aucun compilateur requis) |
 | Accès Wiimote | pile Bluetooth maison (pydbus/hidapi) | **pilote noyau `hid-wiimote` (evdev)** : reconnexion gérée par BlueZ |
 | Calibration | centre (Wiimote à l'envers) + 4 coins + mesure manuelle des LED | **un seul assistant : 9 tirs**, vérification en direct, auto-diagnostic |
 | Lissage | exponentiel | **One-Euro** (stable à l'arrêt, sans retard en mouvement) |
