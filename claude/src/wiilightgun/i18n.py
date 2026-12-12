@@ -63,6 +63,8 @@ S = {
     "w_target": ("Cible {i}/{n}", "Target {i}/{n}"),
     "w_hint": ("B : valider    − : revenir    2 : tir auto (maintien) {auto}    Home : quitter",
                "B: confirm    −: back    2: hold-to-shoot {auto}    Home: quit"),
+    "w_unstable": ("LED instables ({pct} % des images) — vérifiez alimentation/contacts, ajoutez des LED",
+                   "Unstable LEDs ({pct} % of frames) — check power/contacts, add more LEDs"),
     "w_noled_t": ("LED non détectées — la mesure est ignorée", "LEDs not detected — measurement ignored"),
     "w_done": ("Calibration terminée : {q} ({rms:.2f} %)", "Calibration done: {q} ({rms:.2f} %)"),
     "w_verify": ("Testez : le viseur doit suivre votre visée, sur toute la surface.",

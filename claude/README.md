@@ -39,6 +39,8 @@ Le fond est noir, 9 cibles défilent. Visez le centre, appuyez sur **B** : la vi
 automatique (maintenir la visée 1 s). À la fin, un viseur en direct permet de vérifier ; **A** enregistre,
 **1** recommence, **2** refait la cible la plus décalée. Une erreur < 0,5 % de la diagonale est excellente.
 
+**LED instables** : l'assistant tolère les coupures de moins de 0,3 s (l'état « 4/4 » ne clignote pas et la capture reste possible), mais affiche un avertissement orange si moins de 90 % des images récentes voient les 4 LED. Dans ce cas, corrigez le montage (plus de lumière : 2-3 LED par position, alimentation stable) ; la tolérance masque le symptôme, pas la cause.
+
 ## Mode simulation (sans matériel)
 `wiilightgun gui --simulate` : la souris joue le pistolet dans l'assistant. `pytest` valide le calcul
 (calibration, étiquetage, 3 LED, filtre, boutons) sur une caméra simulée.

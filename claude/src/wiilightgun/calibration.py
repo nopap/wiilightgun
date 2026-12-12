@@ -13,6 +13,8 @@ PRE_PRESS = (0.25, 0.03)   # on moyenne la visée juste AVANT l'appui (l'appui f
 STABLE_RADIUS = 0.03       # tolérance de la visée « immobile » (repère uv ; le bruit grimpe vers les coins)
 STABLE_TIME = 1.0          # durée d'immobilité pour la capture automatique
 MIN_TRAVEL = 0.08          # il faut avoir bougé depuis la cible précédente
+GRACE = 0.3                # s : une perte de LED plus courte est tolérée (état « OK » maintenu)
+STABILITY_WINDOW = 2.0     # s : fenêtre de mesure de la stabilité des LED
 
 
 class CalibrationSession:
@@ -26,10 +28,16 @@ class CalibrationSession:
         self.visible = 0          # nb de points IR vus
         self.uv = None            # dernière mesure fiable (4 LED réelles), sinon None
         self.last_uv = None       # dernière uv capturée (pour la détection de mouvement)
+        self.now = 0.0
+        self.last_good_t = -1e9   # dernière image avec 4 LED réelles
+        self.last_full_pts: list = []
+        self.display_pts: list = []   # points à afficher (sans scintillement pendant une coupure brève)
+        self.hist: deque = deque()    # (t, bon ?) pour mesurer la stabilité
         self.calib: Calibration | None = None
 
     # -- flux ----------------------------------------------------------------------
     def feed(self, f: Frame):
+        self.now = f.t
         quad, n, est = self.tracker.update(f.ir, f.t)
         self.visible = n
         self.uv = None
@@ -37,10 +45,26 @@ class CalibrationSession:
             self.uv = uv_from_quad(quad)
             if self.uv is not None:
                 self.buf.append((f.t, self.uv))
+                self.last_good_t = f.t
+                self.last_full_pts = list(f.ir)
+        self.hist.append((f.t, self.uv is not None))
+        while self.hist and f.t - self.hist[0][0] > STABILITY_WINDOW:
+            self.hist.popleft()
+        # pendant une coupure brève, on garde l'affichage des 4 derniers points
+        in_grace = f.t - self.last_good_t <= GRACE
+        self.display_pts = self.last_full_pts if (self.uv is None and in_grace) else list(f.ir)
 
     @property
     def led_ok(self) -> bool:
-        return self.uv is not None
+        """4 LED vues, ou perdues depuis moins de GRACE secondes (pas de clignotement d'état)."""
+        return self.now - self.last_good_t <= GRACE
+
+    @property
+    def stability(self) -> float:
+        """Part des images récentes avec 4 LED (1.0 = parfait). Sert à signaler un montage instable."""
+        if len(self.hist) < 30:
+            return 1.0
+        return sum(1 for _, ok in self.hist if ok) / len(self.hist)
 
     @property
     def finished(self) -> bool:
@@ -53,9 +77,11 @@ class CalibrationSession:
     # -- capture ---------------------------------------------------------------------
     def capture(self, t_now: float) -> bool:
         """Enregistre la visée sur la cible courante (appelée à l'appui sur la gâchette)."""
+        if t_now - self.last_good_t > GRACE:
+            return False                      # LED perdues depuis trop longtemps
         win = [uv for t, uv in self.buf if t_now - PRE_PRESS[0] <= t <= t_now - PRE_PRESS[1]]
-        if len(win) < 3:
-            win = [uv for t, uv in self.buf if t_now - 0.4 <= t <= t_now]
+        if len(win) < 3:                      # coupures dans la fenêtre : on l'élargit
+            win = [uv for t, uv in self.buf if t_now - 0.6 <= t <= t_now]
         if len(win) < 3:
             return False
         self._store(np.median(np.array(win), axis=0))
@@ -63,7 +89,7 @@ class CalibrationSession:
 
     def auto_progress(self, t_now: float) -> float:
         """0..1 : avancement de la capture automatique (visée immobile ~1 s)."""
-        if len(self.buf) < 5 or self.uv is None:
+        if len(self.buf) < 5 or not self.led_ok:
             return 0.0
         ref = np.median(np.array([uv for _, uv in list(self.buf)[-5:]]), axis=0)
         if self.last_uv is not None and np.linalg.norm(ref - self.last_uv) < MIN_TRAVEL:

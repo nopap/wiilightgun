@@ -210,12 +210,14 @@ class CalibrationWindow(QWidget):
             for i, k in enumerate(("w_intro1", "w_intro2", "w_intro3")):
                 text(tr(k), 0.22 + i * 0.065, 0.028, QColor(190, 196, 206))
             big = QRectF(W / 2 - 0.16 * W, 0.46 * H, 0.32 * W, 0.32 * W * 3 / 4)
-            draw_camera(p, big, self.points, ok)
+            draw_camera(p, big, s.display_pts, ok)
             n = s.visible
             text(tr("w_leds", n=n), 0.40, 0.03, GREEN if ok else ORANGE, bold=True)
             text(tr("w_start") if ok else tr("w_noled"), 0.88, 0.032, GREEN if ok else ORANGE, bold=True)
+            if ok and s.stability < 0.9:
+                text(tr("w_unstable", pct=int(s.stability * 100)), 0.82, 0.024, ORANGE)
         elif self.state == "capture":
-            draw_camera(p, cam, self.points, ok)
+            draw_camera(p, cam, s.display_pts, ok)
             tx, ty = s.target
             c = QPointF(tx * W, ty * H)
             pulse = 1 + 0.08 * math.sin(self._now() * 6)
@@ -235,6 +237,8 @@ class CalibrationWindow(QWidget):
             text(tr("w_target", i=min(s.idx + 1, len(s.targets)), n=len(s.targets)), 0.27, 0.034, bold=True)
             if not ok:
                 text(tr("w_noled_t"), 0.38, 0.026, ORANGE)
+            elif s.stability < 0.9:
+                text(tr("w_unstable", pct=int(s.stability * 100)), 0.38, 0.024, ORANGE)
             text(tr("w_hint", auto="ON" if self.auto else "OFF"), 0.93, 0.022, QColor(150, 156, 166))
             for i in range(len(s.targets)):          # progression
                 p.setPen(Qt.NoPen); p.setBrush(GREEN if s.samples[i] is not None else QColor(60, 66, 76))
@@ -260,7 +264,7 @@ class CalibrationWindow(QWidget):
                 text(tr("w_advice"), 0.38, 0.024, ORANGE)
             two = tr("w_redo_worst", k=cal.worst + 1) if cal.rms >= 0.005 else ""
             text(tr("w_verify_keys", two=two).replace("     ", "    "), 0.93, 0.022, QColor(150, 156, 166))
-            draw_camera(p, cam, self.points, ok)
+            draw_camera(p, cam, s.display_pts, ok)
         p.end()
 
 

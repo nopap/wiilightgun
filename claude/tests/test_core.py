@@ -141,3 +141,55 @@ def test_auto_capture_needs_motion_then_stillness():
     for _ in range(150):
         f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
     assert cs.auto_progress(t) >= 1.0
+
+
+def _feed_with_dropouts(cs, sim, t, n, rng, p_drop):
+    """Image par image ; avec probabilité p_drop, une LED aléatoire disparaît (LED instable)."""
+    for _ in range(n):
+        f = sim.frame()
+        pts = list(f.ir)
+        if pts and rng.random() < p_drop:
+            pts.pop(rng.randrange(len(pts)))
+        f.ir, f.t = pts, t
+        t += 0.01
+        cs.feed(f)
+    return t
+
+
+def test_brief_dropouts_do_not_flicker_status_and_capture_still_works():
+    sim = SimWiimote(seed=11, distance=3.6)
+    cs, rng = CalibrationSession(), random.Random(2)
+    sim.set_aim(0.5, 0.5)
+    t = 0.0
+    states = []
+    for _ in range(300):                       # ~25 % des images perdent une LED
+        t = _feed_with_dropouts(cs, sim, t, 1, rng, 0.25)
+        states.append(cs.led_ok)
+    assert all(states[30:])                    # l'état ne clignote plus
+    assert len(cs.display_pts) == 4            # la vue caméra non plus
+    assert 0.6 < cs.stability < 0.9            # mais l'instabilité est mesurée et signalée
+    assert cs.capture(t)                       # une capture reste possible
+
+
+def test_led_lost_longer_than_grace_is_reported_and_capture_refused():
+    sim = SimWiimote(seed=12, distance=3.6)
+    cs, t = CalibrationSession(), 0.0
+    sim.set_aim(0.5, 0.5)
+    for _ in range(50):
+        f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
+    assert cs.led_ok
+    for _ in range(50):                        # 0,5 s sans LED
+        f = sim.frame(); f.ir, f.t = f.ir[:2], t; t += 0.01; cs.feed(f)
+    assert not cs.led_ok
+    assert not cs.capture(t)
+    assert cs.stability < 0.9
+
+
+def test_calibration_accuracy_unaffected_by_dropouts():
+    sim = SimWiimote(seed=13, distance=3.6)
+    cs, rng, t = CalibrationSession(), random.Random(3), 0.0
+    for tx, ty in cs.targets:
+        sim.set_aim(tx, ty)
+        t = _feed_with_dropouts(cs, sim, t, 80, rng, 0.2)
+        assert cs.capture(t)
+    assert cs.fit().rms < 0.005
