@@ -1,0 +1,12 @@
+#!/bin/sh
+# Option de lancement Steam :   /chemin/complet/wiilightgun-steam %command%
+# Le pointeur tourne avec un environnement propre (Steam injecte LD_PRELOAD / LD_LIBRARY_PATH qui peuvent
+# casser Python) ; le jeu, lui, retrouve exactement l'environnement de Steam.
+BIN="$HOME/.local/share/wiilightgun/venv/bin/wiilightgun"
+export WLG_LD_PRELOAD="${LD_PRELOAD-}" WLG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
+unset LD_PRELOAD LD_LIBRARY_PATH
+if [ ! -x "$BIN" ]; then
+    echo "wiilightgun introuvable ($BIN) : le jeu démarre sans pointeur." >&2
+    exec "$@"
+fi
+exec "$BIN" run -- "$@"

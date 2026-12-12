@@ -48,8 +48,40 @@ def cmd_doctor(_a) -> int:
     return 0 if best[0] == 4 and not bad else 1
 
 
+def _log_path():
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "wiilightgun", "run.log")
+
+
+def _log(msg: str):
+    """Affiche ET écrit dans ~/.cache/wiilightgun/run.log (Steam masque la sortie des options de lancement)."""
+    line = f"{time.strftime('%H:%M:%S')} {msg}"
+    print(line, file=sys.stderr, flush=True)
+    try:
+        os.makedirs(os.path.dirname(_log_path()), exist_ok=True)
+        with open(_log_path(), "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+
+
+def _child_env() -> dict:
+    """Environnement du jeu : celui de Steam, restauré si le wrapper l'a nettoyé pour nous."""
+    env = dict(os.environ)
+    for var in ("LD_PRELOAD", "LD_LIBRARY_PATH"):
+        saved = env.pop("WLG_" + var, None)
+        if saved is not None:
+            if saved:
+                env[var] = saved
+            else:
+                env.pop(var, None)
+    return env
+
+
 def cmd_run(a) -> int:
+    """Le pointeur est un *plus* : avec une commande, le jeu démarre quoi qu'il arrive."""
     from .engine import Engine
+    cmd = (a.command[1:] if a.command and a.command[0] == "--" else a.command) or None
     cfg = config.load_config()
     if a.simulate:
         from .sim import SimWiimote
@@ -57,42 +89,74 @@ def cmd_run(a) -> int:
     else:
         from .wiimote import Wiimote
         src = Wiimote(grab=bool(cfg["pointer"]["grab"]))
+    src.add_status_listener(lambda ok, msg: _log("Wiimote connectée." if ok else f"Wiimote : {msg or 'déconnectée'}"))
     src.start()
-    t0 = time.monotonic()
-    if not src.connected:
-        print("En attente de la Wiimote… (appuyez sur un bouton, ou 1+2)", file=sys.stderr)
-    while not src.connected:
-        if time.monotonic() - t0 > a.wait:
-            print("Wiimote introuvable (essayez « wiilightgun doctor »).", file=sys.stderr)
-            return 2
-        time.sleep(0.2)
-    cal = config.get_calibration(src.uniq)
-    if cal is None:
-        print("Aucune calibration : lancez d'abord « wiilightgun gui --calibrate ».", file=sys.stderr)
-        src.stop(); return 3
-    try:
-        eng = Engine(src, cfg, calibration=cal)
-        eng.start()
-    except OSError as e:
-        print(f"Impossible de créer la souris virtuelle : {e}\nVoir install.sh (règle udev).", file=sys.stderr)
-        src.stop(); return 4
-    print("Pointeur actif.", file=sys.stderr)
+    _log(f"wiilightgun {__version__} — jeu : {cmd[0] if cmd else '(aucun)'}")
     stop = threading.Event()
+    state = {"eng": None}
+
+    def supervise():
+        warned: set[str] = set()
+        t_engine = time.monotonic()
+
+        def warn(key, msg):
+            if key not in warned:
+                warned.add(key); _log(msg)
+        while not stop.is_set():
+            if src.connected and state["eng"] is None:
+                cal = config.get_calibration(src.uniq)
+                if cal is None:
+                    warn("cal", "Aucune calibration : lancez « wiilightgun gui --calibrate » (le jeu démarre sans pointeur).")
+                else:
+                    try:
+                        eng = Engine(src, cfg, calibration=cal)
+                        eng.start()
+                        state["eng"] = eng
+                        t_engine = time.monotonic()
+                        _log("Pointeur actif (souris virtuelle créée).")
+                    except Exception as e:  # noqa: BLE001
+                        warn("uinput", f"Souris virtuelle impossible : {e} — voir install.sh (règle udev).")
+            eng = state["eng"]
+            if eng is not None:   # diagnostic : pourquoi le curseur ne bouge pas ?
+                if eng.pointer is not None:
+                    warn("moving", "Le pointeur bouge (position calculée) : si le jeu ne réagit pas, il ignore la souris virtuelle.")
+                elif time.monotonic() - t_engine > 5:
+                    warn("noled", f"Aucune position calculée : {eng.visible} LED vue(s) sur 4 — visez l'écran ; voir « wiilightgun doctor ».")
+            stop.wait(0.5)
+
+    threading.Thread(target=supervise, daemon=True, name="supervisor").start()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
+
+    rc = 0
     try:
-        if a.command:
-            cmd = a.command[1:] if a.command[0] == "--" else a.command
-            proc = subprocess.Popen(cmd)
+        if cmd:
+            # on laisse un court instant au pointeur pour être prêt, puis le jeu démarre dans tous les cas
+            t0 = time.monotonic()
+            while state["eng"] is None and time.monotonic() - t0 < a.wait and not stop.is_set():
+                time.sleep(0.1)
+            if state["eng"] is None:
+                _log("Pointeur pas encore prêt (Wiimote absente ?) : le jeu démarre, le pointeur s'activera dès que possible.")
+            try:
+                proc = subprocess.Popen(cmd, env=_child_env())
+            except OSError as e:
+                _log(f"Impossible de lancer {cmd[0]!r} : {e}")
+                return 127
             while proc.poll() is None and not stop.is_set():
                 time.sleep(0.2)
             if proc.poll() is None:
                 proc.terminate()
-            return proc.wait()
-        stop.wait()
+            rc = proc.wait()
+        else:
+            if not src.connected:
+                _log("En attente de la Wiimote… (appuyez sur un bouton, ou 1+2)")
+            stop.wait()
     finally:
-        eng.stop(); src.stop()
-    return 0
+        stop.set()
+        if state["eng"]:
+            state["eng"].stop()
+        src.stop()
+    return rc
 
 
 def cmd_gui(a) -> int:
@@ -119,7 +183,7 @@ def main(argv=None) -> int:
     g.add_argument("--simulate", action="store_true", help="Wiimote simulée : la souris joue le rôle du pistolet")
     g.set_defaults(fn=cmd_gui)
     r = sub.add_parser("run", help="pointeur sans interface ; « run -- jeu » le lance et s'arrête avec lui")
-    r.add_argument("--wait", type=float, default=60, help="secondes d'attente de la Wiimote")
+    r.add_argument("--wait", type=float, default=4, help="secondes d'attente du pointeur avant de lancer le jeu")
     r.add_argument("--simulate", action="store_true")
     r.add_argument("command", nargs=argparse.REMAINDER)
     r.set_defaults(fn=cmd_run)

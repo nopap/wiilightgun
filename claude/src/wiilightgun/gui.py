@@ -54,11 +54,13 @@ def draw_camera(p: QPainter, r: QRectF, pts, ok: bool | None = None):
 class CalibrationWindow(QWidget):
     done = Signal(object)   # Calibration | None
 
-    def __init__(self, source: BaseSource, bridge: Bridge, screen, region, sim: bool):
+    def __init__(self, source: BaseSource, bridge: Bridge, screen, region, sim: bool, margin: float = 0.10):
         super().__init__()
+        self.margin = margin
         self.src, self.bridge, self.qscreen, self.region, self.sim = source, bridge, screen, region, sim
         g = screen.geometry()
-        self.session = CalibrationSession(aspect=g.width() / max(g.height(), 1))
+        self.aspect = g.width() / max(g.height(), 1)
+        self.session = CalibrationSession(margin=margin, aspect=self.aspect)
         self.state = "intro"            # intro -> capture -> verify
         self.auto = False
         self.points = []                # points IR bruts (pour la mini-vue)
@@ -112,6 +114,8 @@ class CalibrationWindow(QWidget):
                 self._shot(f.t)
             elif b == "minus" and self.state == "capture":
                 self._back()
+            elif b == "plus" and self.state == "capture":
+                self._cycle_margin()
             elif b == "two":
                 self._two()
             elif b == "one" and self.state == "verify":
@@ -129,6 +133,8 @@ class CalibrationWindow(QWidget):
             self._shot(self._t)
         elif k == Qt.Key_Backspace and self.state == "capture":
             self._back()
+        elif k in (Qt.Key_Plus, Qt.Key_M) and self.state == "capture":
+            self._cycle_margin()
         elif k == Qt.Key_H:
             self._two()
         elif k == Qt.Key_R and self.state == "verify":
@@ -178,6 +184,13 @@ class CalibrationWindow(QWidget):
         elif self.state == "verify" and self.cal and self.cal.rms >= 0.005:
             self.session.redo(self.cal.worst)
             self.state, self.cal = "capture", None
+
+    def _cycle_margin(self):
+        """+ : éloigne les cibles des bords (10 -> 15 -> 20 -> 25 -> 10 %) et recommence."""
+        self.margin = {0.10: 0.15, 0.15: 0.20, 0.20: 0.25}.get(round(self.margin, 2), 0.10)
+        self.session = CalibrationSession(margin=self.margin, aspect=self.aspect)
+        self.cal = None
+        self.flash = (BLUE, self._now() + 0.3)
 
     def _restart(self):
         self.session.redo()
@@ -236,7 +249,8 @@ class CalibrationWindow(QWidget):
                 p.setPen(QPen(self.flash[0], 8)); p.setBrush(Qt.NoBrush); p.drawEllipse(c, R * 1.9, R * 1.9)
             text(tr("w_target", i=min(s.idx + 1, len(s.targets)), n=len(s.targets)), 0.27, 0.034, bold=True)
             if not ok:
-                text(tr("w_noled_t"), 0.38, 0.026, ORANGE)
+                lost = s.now - s.last_good_t > 1.0
+                text(tr("w_outofview", m=int(self.margin * 100)) if lost else tr("w_noled_t"), 0.38, 0.026, ORANGE)
             elif s.stability < 0.9:
                 text(tr("w_unstable", pct=int(s.stability * 100)), 0.38, 0.024, ORANGE)
             text(tr("w_hint", auto="ON" if self.auto else "OFF"), 0.93, 0.022, QColor(150, 156, 166))
@@ -372,6 +386,16 @@ class MainWindow(QWidget):
             g = s.geometry()
             self.cmb_screen.addItem(f"{s.name()}  {g.width()}×{g.height()}", i)
         bl.addWidget(self.cmb_screen)
+        bl.addWidget(QLabel(tr("margin")))
+        self.cmb_margin = QComboBox()
+        cur = float(self.cfg.get("calibration", {}).get("margin", 0.10))
+        for m in (0.10, 0.15, 0.20, 0.25):
+            self.cmb_margin.addItem(f"{int(m * 100)} %", m)
+            if abs(m - cur) < 1e-6:
+                self.cmb_margin.setCurrentIndex(self.cmb_margin.count() - 1)
+        self.cmb_margin.currentIndexChanged.connect(
+            lambda _: config.set_pointer_option("margin", self.cmb_margin.currentData(), section="calibration"))
+        bl.addWidget(self.cmb_margin)
         right.addWidget(box)
 
         row = QHBoxLayout()
@@ -444,12 +468,17 @@ class MainWindow(QWidget):
         g = screen.geometry()
         region = ((g.x() - vg.x()) / vg.width(), (g.y() - vg.y()) / vg.height(),
                   g.width() / vg.width(), g.height() / vg.height())
-        self.wizard = CalibrationWindow(self.src, self.bridge, screen, region, self.simulate)
+        self.wizard = CalibrationWindow(self.src, self.bridge, screen, region, self.simulate,
+                                        margin=float(self.cmb_margin.currentData()))
         self.wizard.done.connect(self._wizard_done)
         self.wizard.open()
 
     def _wizard_done(self, cal):
         if cal is not None:
+            if self.wizard:   # mémorise la marge choisie pendant l'assistant (touche +)
+                i = self.cmb_margin.findData(round(self.wizard.margin, 2))
+                if i >= 0:
+                    self.cmb_margin.setCurrentIndex(i)
             config.save_calibration(self.src.uniq or "last", cal)
             if self.engine:
                 self.engine.calibration = cal

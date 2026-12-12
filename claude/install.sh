@@ -10,6 +10,7 @@ python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install --no-deps .
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
 ln -sf "$APP/venv/bin/wiilightgun" "$HOME/.local/bin/wiilightgun"
+install -m 755 packaging/wiilightgun-steam "$HOME/.local/bin/wiilightgun-steam"
 sed "s#@BIN@#$HOME/.local/bin/wiilightgun#" packaging/wiilightgun.desktop > "$HOME/.local/share/applications/wiilightgun.desktop"
 "$APP/venv/bin/wiilightgun" config >/dev/null
 
@@ -21,4 +22,7 @@ sudo modprobe uinput || true
 sudo udevadm control --reload && sudo udevadm trigger
 echo
 echo "OK. Appairez la Wiimote (Bluetooth), puis : wiilightgun doctor   et   wiilightgun gui --calibrate"
+echo "Option de lancement Steam (chemin complet, Steam n'a pas ~/.local/bin dans son PATH) :"
+echo "    $HOME/.local/bin/wiilightgun-steam %command%"
+echo "En cas de souci : cat ~/.cache/wiilightgun/run.log"
 echo "(si « wiilightgun » est introuvable : ajoutez ~/.local/bin au PATH)"

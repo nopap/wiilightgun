@@ -18,6 +18,9 @@ smoothing = 0.35      # 0 = aucun lissage ... 1 = très fort (filtre adaptatif O
 rumble    = true      # vibration de la Wiimote au tir (bouton mappé sur mouse_left)
 grab      = true      # empêche le bureau / Steam Input de voir aussi les boutons de la Wiimote
 
+[calibration]
+margin = 0.10     # distance des cibles au bord de l'écran (0.10 à 0.25) ; augmentez si les LED sortent du champ dans les coins
+
 [output]
 mouse_name    = "LightgunMouse"
 keyboard_name = "WiimoteButtons"
@@ -80,8 +83,8 @@ def write_default_config(force: bool = False) -> Path:
     return CONFIG_FILE
 
 
-def set_pointer_option(key: str, value):
-    """Met à jour une clé [pointer] en conservant le reste du fichier (édition textuelle simple)."""
+def set_pointer_option(key: str, value, section: str = "pointer"):
+    """Met à jour une clé d'une section en conservant le reste du fichier (édition textuelle simple)."""
     write_default_config()
     lines = CONFIG_FILE.read_text(encoding="utf-8").splitlines()
     out, in_ptr, done = [], False, False
@@ -89,7 +92,7 @@ def set_pointer_option(key: str, value):
     for ln in lines:
         st = ln.strip()
         if st.startswith("["):
-            in_ptr = st == "[pointer]"
+            in_ptr = st == f"[{section}]"
         if in_ptr and not done and st.split("=")[0].strip() == key:
             comment = ln.split("#", 1)[1] if "#" in ln else ""
             ln = f"{key} = {val}" + (f"      #{comment}" if comment else "")

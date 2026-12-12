@@ -193,3 +193,24 @@ def test_calibration_accuracy_unaffected_by_dropouts():
         t = _feed_with_dropouts(cs, sim, t, 80, rng, 0.2)
         assert cs.capture(t)
     assert cs.fit().rms < 0.005
+
+
+def test_larger_target_margin_allows_calibration_when_corner_leds_leave_the_view():
+    def run(margin):
+        sim = SimWiimote(seed=3, distance=2.4)
+        cs, t = CalibrationSession(margin=margin), 0.0
+        for tx, ty in cs.targets:
+            sim.set_aim(tx, ty)
+            for _ in range(40):
+                f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
+            if not cs.capture(t):
+                return None
+        return cs.fit(), sim
+    assert run(0.10) is None                      # LED hors champ dans les coins
+    cal, sim = run(0.20)                          # avec 20 % de marge : ça passe
+    assert cal.rms < 0.005
+    sim.set_aim(0.10, 0.90)                       # hors du carré des cibles (extrapolation) : reste précis
+    q, _, _ = QuadTracker().update(sim.frame().ir, 900.0)
+    assert q is not None
+    p = cal.screen_pos(uv_from_quad(q))
+    assert math.hypot((p[0] - 0.10) * 16 / 9, p[1] - 0.90) / DIAG < 0.006
