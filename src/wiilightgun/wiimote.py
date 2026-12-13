@@ -1,15 +1,15 @@
-"""Lecture de la Wiimote via le pilote noyau ``hid-wiimote`` (evdev).
+"""Read the Wiimote through the ``hid-wiimote`` kernel driver (evdev).
 
-Sous Linux, le noyau expose chaque Wiimote appairée comme plusieurs périphériques
-evdev (même ``uniq`` = adresse Bluetooth) :
+On Linux the kernel exposes each paired Wiimote as several evdev devices
+(same ``uniq`` = Bluetooth address):
 
-    "Nintendo Wii Remote"          boutons (+ vibration FF_RUMBLE)
-    "Nintendo Wii Remote IR"       4 points IR  (ABS_HAT0X/Y .. ABS_HAT3X/Y)
+    "Nintendo Wii Remote"          buttons (+ FF_RUMBLE vibration)
+    "Nintendo Wii Remote IR"       4 IR points  (ABS_HAT0X/Y .. ABS_HAT3X/Y)
     "Nintendo Wii Remote Nunchuk"  stick + C/Z
 
-C'est beaucoup plus simple et robuste que de parler L2CAP/HID soi-même : plus de
-pydbus, plus de hidapi, la reconnexion est gérée par BlueZ + le noyau.
-L'ouverture du périphérique IR est ce qui active la caméra côté noyau.
+This is much simpler and more robust than speaking L2CAP/HID ourselves: no
+pydbus, no hidapi, and reconnection is handled by BlueZ + the kernel.
+Opening the IR device is what switches the camera on, kernel-side.
 """
 from __future__ import annotations
 
@@ -21,27 +21,29 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-IR_INVALID_X, IR_INVALID_Y = 1023, 768  # le noyau envoie 1023 pour « point absent »
+IR_INVALID_X, IR_INVALID_Y = 1023, 768  # the kernel sends 1023 for "point absent"
 
 
 @dataclass
 class Frame:
     t: float
-    ir: list                      # liste de (x, y) en pixels caméra (points valides seulement)
-    buttons: frozenset            # boutons actuellement enfoncés
+    ir: list                      # list of (x, y) camera pixels (valid points only)
+    buttons: frozenset            # buttons currently held down
     pressed: frozenset = frozenset()
     released: frozenset = frozenset()
-    stick: tuple = (0.0, 0.0)     # stick du Nunchuk, -1..1 (y vers le haut)
+    stick: tuple = (0.0, 0.0)     # Nunchuk stick, -1..1 (y pointing up)
 
 
 class BaseSource:
-    """Interface commune à la vraie Wiimote et au simulateur."""
+    """Common interface of the real Wiimote and the simulator."""
 
     uniq: str = ""
     connected: bool = False
 
     def __init__(self):
         self._listeners: list[Callable[[Frame], None]] = []
+        self.on_error: Callable[[str], None] | None = None
+        self._err_seen: set[str] = set()
         self._status_listeners: list[Callable[[bool, str], None]] = []
 
     def add_listener(self, cb): self._listeners.append(cb)
@@ -54,9 +56,12 @@ class BaseSource:
         for cb in list(self._listeners):
             try:
                 cb(frame)
-            except Exception:  # un écouteur défaillant ne doit pas tuer la lecture
+            except Exception:  # a faulty listener must not kill the reading loop
                 import traceback
-                traceback.print_exc()
+                msg = traceback.format_exc()
+                if msg not in self._err_seen:      # only once: we are running at 100 frames/s
+                    self._err_seen.add(msg)
+                    (self.on_error or (lambda m: print(m, file=__import__("sys").stderr)))(msg)
 
     def _set_status(self, connected: bool, msg: str = ""):
         changed = connected != self.connected
@@ -71,13 +76,13 @@ class BaseSource:
 
 
 # --------------------------------------------------------------------------- #
-# Découverte
+# Discovery
 # --------------------------------------------------------------------------- #
 _ROLES = {"": "buttons", " IR": "ir", " Nunchuk": "nunchuk", " Accelerometer": "accel"}
 
 
 def discover() -> dict[str, dict[str, str]]:
-    """{uniq: {role: /dev/input/eventN}} pour toutes les Wiimote visibles."""
+    """{uniq: {role: /dev/input/eventN}} for every visible Wiimote."""
     import evdev
     found: dict[str, dict[str, str]] = {}
     for path in evdev.list_devices():
@@ -95,7 +100,7 @@ def discover() -> dict[str, dict[str, str]]:
 
 
 # --------------------------------------------------------------------------- #
-# Lecteur evdev
+# evdev reader
 # --------------------------------------------------------------------------- #
 class Wiimote(BaseSource):
     def __init__(self, grab: bool = True):
@@ -106,7 +111,7 @@ class Wiimote(BaseSource):
         self._devs: dict = {}
         self._rumble_id = None
 
-    # -- cycle de vie ----------------------------------------------------------
+    # -- lifecycle -------------------------------------------------------------
     def start(self):
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="wiimote", daemon=True)
@@ -117,7 +122,7 @@ class Wiimote(BaseSource):
         if self._thread:
             self._thread.join(timeout=2)
 
-    # -- boucle principale -------------------------------------------------------
+    # -- main loop ---------------------------------------------------------------
     def _run(self):
         while not self._stop.is_set():
             try:
@@ -157,7 +162,7 @@ class Wiimote(BaseSource):
                         pass
         self._setup_rumble(devs["buttons"])
 
-        # Boutons : codes noyau -> noms
+        # Buttons: kernel codes -> names
         names = {
             e.BTN_A: "a", e.BTN_B: "b", e.BTN_1: "one", e.BTN_2: "two", e.BTN_MODE: "home",
             e.KEY_NEXT: "plus", e.BTN_START: "plus", e.KEY_PREVIOUS: "minus", e.BTN_SELECT: "minus",
@@ -199,7 +204,7 @@ class Wiimote(BaseSource):
                             mid, half = (info.max + info.min) / 2, max((info.max - info.min) / 2, 1)
                             v = max(-1.0, min(1.0, (ev.value - mid) / half))
                             if ev.code == e.ABS_X: stick[0] = v
-                            else: stick[1] = -v  # le noyau a Y vers le bas
+                            else: stick[1] = -v  # the kernel has Y pointing down
                         elif ev.type == e.EV_SYN:
                             dirty = True
                 if dirty or pressed or released:
@@ -220,7 +225,7 @@ class Wiimote(BaseSource):
             self._devs, self._rumble_id = {}, None
             self._set_status(False, "disconnected")
 
-    # -- vibration -----------------------------------------------------------------
+    # -- rumble --------------------------------------------------------------------
     def _setup_rumble(self, dev):
         from evdev import ecodes as e, ff
         try:

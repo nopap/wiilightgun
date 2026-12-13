@@ -1,4 +1,4 @@
-"""Traductions FR / EN minimalistes (langue du système par défaut)."""
+"""Minimal FR / EN translations (system language by default)."""
 import locale
 import os
 
@@ -50,7 +50,7 @@ S = {
         "Cannot create the virtual mouse (/dev/uinput).\n\nInstall the provided udev rule (install.sh), "
         "then replug or reboot.\n\nDetails: {e}"),
     "need_cal": ("Calibrez d'abord.", "Calibrate first."),
-    # assistant
+    # wizard
     "w_title": ("Calibration du pistolet", "Light gun calibration"),
     "w_intro1": ("Placez-vous à votre distance de jeu habituelle, arme tenue comme en jeu.",
                  "Stand at your usual play distance, holding the gun as you play."),

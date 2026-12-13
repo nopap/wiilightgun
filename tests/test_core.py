@@ -42,7 +42,7 @@ def test_fit_is_accurate_and_generalises():
     for i in range(300):
         ax, ay = rng.uniform(0.05, 0.95), rng.uniform(0.05, 0.95)
         sim.set_aim(ax, ay); f = sim.frame()
-        quad, n, est = tr.update(f.ir, t + i)   # t espacés -> étiquetage « à froid » à chaque fois
+        quad, n, est = tr.update(f.ir, t + i)   # widely spaced t -> "cold" labelling every time
         p = cal.screen_pos(uv_from_quad(quad))
         errs.append(math.hypot((p[0] - ax) * 16 / 9, p[1] - ay) / DIAG)
     assert np.mean(errs) < 0.004 and max(errs) < 0.012
@@ -54,7 +54,7 @@ def test_labeling_independent_of_point_order_and_roll(roll):
     cal, t = calibrated(sim)
     sim.set_aim(0.3, 0.7)
     seen = set()
-    for i in range(20):                      # l'ordre des points est mélangé à chaque image
+    for i in range(20):                      # the point order is shuffled on every frame
         f = sim.frame()
         quad, _, _ = QuadTracker().update(f.ir, 1000.0 + i)
         seen.add(tuple(np.round(cal.screen_pos(uv_from_quad(quad)), 2)))
@@ -71,7 +71,7 @@ def test_three_leds_reconstruction():
     f = sim.frame()
     full, _, _ = tr.update(f.ir, t + 0.2)
     p_full = cal.screen_pos(uv_from_quad(full))
-    q, n, est = tr.update(f.ir[:3], t + 0.21)     # une LED sort du champ
+    q, n, est = tr.update(f.ir[:3], t + 0.21)     # one LED leaves the field of view
     assert n == 3 and est
     p3 = cal.screen_pos(uv_from_quad(q))
     assert math.dist(p_full, p3) < 0.01
@@ -83,7 +83,7 @@ def test_one_euro_reduces_jitter_but_follows_motion():
     still = [f(np.array([0.5, 0.5]) + rng.normal(0, 0.002, 2), i * 0.01) for i in range(300)]
     assert np.std([p[0] for p in still[100:]]) < 0.0007
     out = None
-    for i in range(30):                        # mouvement rapide : le retard doit rester faible
+    for i in range(30):                        # fast movement: the lag must stay small
         out = f(np.array([0.5 + i * 0.01, 0.5]), 3.0 + i * 0.01)
     assert abs(out[0] - 0.79) < 0.05
 
@@ -102,11 +102,11 @@ def test_engine_end_to_end_buttons_and_pointer():
     from evdev import ecodes
     assert eng.dev.log == [(ecodes.BTN_LEFT, True), (ecodes.BTN_LEFT, False)]
     assert sim.rumbles == 1
-    # couche « minus »
+    # "minus" layer
     sim.press("minus"); eng.on_frame(sim.frame()); sim.press("a"); eng.on_frame(sim.frame())
     assert eng.dev.log[-1] == (ecodes.KEY_F1, True)
     sim.release("minus"); eng.on_frame(sim.frame()); sim.release("a"); eng.on_frame(sim.frame())
-    assert eng.dev.log[-1] == (ecodes.KEY_F1, False)   # relâché sur la bonne touche malgré le changement de couche
+    assert eng.dev.log[-1] == (ecodes.KEY_F1, False)   # released on the right key despite the layer change
     eng.stop()
 
 
@@ -116,7 +116,7 @@ def test_calibration_session_pre_press_window_ignores_trigger_jerk():
     sim.set_aim(0.1, 0.1)
     for _ in range(40):
         f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
-    for _ in range(3):                         # l'appui fait bouger l'arme juste après
+    for _ in range(3):                         # the trigger pull moves the gun right after
         sim.set_aim(0.1 + 0.05, 0.1 + 0.05)
         f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
     assert cs.capture(t)
@@ -134,7 +134,7 @@ def test_auto_capture_needs_motion_then_stillness():
     for _ in range(150):
         f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
     assert cs.auto_progress(t) >= 1.0 and cs.capture_auto(t)
-    for _ in range(150):                       # on n'a pas bougé : la cible suivante ne doit pas se déclencher seule
+    for _ in range(150):                       # we did not move: the next target must not fire by itself
         f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
     assert cs.auto_progress(t) == 0.0
     sim.set_aim(0.5, 0.1)
@@ -144,7 +144,7 @@ def test_auto_capture_needs_motion_then_stillness():
 
 
 def _feed_with_dropouts(cs, sim, t, n, rng, p_drop):
-    """Image par image ; avec probabilité p_drop, une LED aléatoire disparaît (LED instable)."""
+    """Frame by frame; with probability p_drop a random LED disappears (unstable LED)."""
     for _ in range(n):
         f = sim.frame()
         pts = list(f.ir)
@@ -162,13 +162,13 @@ def test_brief_dropouts_do_not_flicker_status_and_capture_still_works():
     sim.set_aim(0.5, 0.5)
     t = 0.0
     states = []
-    for _ in range(300):                       # ~25 % des images perdent une LED
+    for _ in range(300):                       # ~25 % of the frames lose one LED
         t = _feed_with_dropouts(cs, sim, t, 1, rng, 0.25)
         states.append(cs.led_ok)
-    assert all(states[30:])                    # l'état ne clignote plus
-    assert len(cs.display_pts) == 4            # la vue caméra non plus
-    assert 0.6 < cs.stability < 0.9            # mais l'instabilité est mesurée et signalée
-    assert cs.capture(t)                       # une capture reste possible
+    assert all(states[30:])                    # the status no longer flickers
+    assert len(cs.display_pts) == 4            # neither does the camera view
+    assert 0.6 < cs.stability < 0.9            # but the instability is measured and reported
+    assert cs.capture(t)                       # a capture is still possible
 
 
 def test_led_lost_longer_than_grace_is_reported_and_capture_refused():
@@ -178,7 +178,7 @@ def test_led_lost_longer_than_grace_is_reported_and_capture_refused():
     for _ in range(50):
         f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
     assert cs.led_ok
-    for _ in range(50):                        # 0,5 s sans LED
+    for _ in range(50):                        # 0.5 s without LEDs
         f = sim.frame(); f.ir, f.t = f.ir[:2], t; t += 0.01; cs.feed(f)
     assert not cs.led_ok
     assert not cs.capture(t)
@@ -206,11 +206,130 @@ def test_larger_target_margin_allows_calibration_when_corner_leds_leave_the_view
             if not cs.capture(t):
                 return None
         return cs.fit(), sim
-    assert run(0.10) is None                      # LED hors champ dans les coins
-    cal, sim = run(0.20)                          # avec 20 % de marge : ça passe
+    assert run(0.10) is None                      # LEDs out of view in the corners
+    cal, sim = run(0.20)                          # with a 20 % margin: it works
     assert cal.rms < 0.005
-    sim.set_aim(0.10, 0.90)                       # hors du carré des cibles (extrapolation) : reste précis
+    sim.set_aim(0.10, 0.90)                       # outside the target square (extrapolation): still accurate
     q, _, _ = QuadTracker().update(sim.frame().ir, 900.0)
     assert q is not None
     p = cal.screen_pos(uv_from_quad(q))
     assert math.hypot((p[0] - 0.10) * 16 / 9, p[1] - 0.90) / DIAG < 0.006
+
+
+def test_engine_health_reports_silence_and_lost_leds():
+    sim = SimWiimote(seed=31, distance=3.6)
+    cal, _ = calibrated(sim)
+    eng = Engine(sim, load_config(), calibration=cal, dry_run=True)
+    eng.start()
+    sim.set_aim(0.5, 0.5)
+    eng.on_frame(sim.frame())
+    import time as _t
+    assert eng.health(_t.monotonic())[0] == "ok"
+    assert eng.health(_t.monotonic() + 5)[0] == "silent"          # no more frames
+    f = sim.frame(); f.ir = []                                    # LEDs off: frames still arrive, without points
+    eng.on_frame(f)
+    kind, secs = eng.health(eng.last_frame + 0.5 + 0)
+    eng.last_pointer -= 5
+    assert eng.health(_t.monotonic())[0] == "lost"
+    eng.stop()
+
+
+def test_listener_exception_is_reported_once():
+    sim = SimWiimote(seed=32)
+    msgs = []
+    sim.on_error = msgs.append
+    sim.add_listener(lambda f: 1 / 0)
+    for _ in range(20):
+        sim._emit(sim.frame())
+    assert len(msgs) == 1 and "ZeroDivisionError" in msgs[0]
+
+
+# ---- --hotd preset ---------------------------------------------------------------------------------
+def _hotd_engine(seed):
+    from wiilightgun.presets import apply_preset
+    sim = SimWiimote(seed=seed, distance=3.6, noise_px=0.2)
+    cal, _ = calibrated(sim)
+    eng = Engine(sim, apply_preset(load_config(), "hotd"), calibration=cal, dry_run=True)
+    eng.start()
+    return sim, eng
+
+
+def _run(sim, eng, aim, t0, frames, lose_leds=False):
+    """Feed `frames` frames (10 ms apart, with a controlled clock) at `aim`; returns the next time."""
+    sim.set_aim(*aim)
+    t = t0
+    for _ in range(frames):
+        f = sim.frame()
+        f.t = t
+        if lose_leds:
+            f.ir = []
+        eng.on_frame(f)
+        t += 0.01
+    return t
+
+
+def test_hotd_button_mapping():
+    from evdev import ecodes
+    sim, eng = _hotd_engine(41)
+    for name, key in (("one", ecodes.KEY_1), ("two", ecodes.KEY_2), ("a", ecodes.KEY_5), ("b", ecodes.BTN_LEFT)):
+        sim.press(name); eng.on_frame(sim.frame()); sim.release(name); eng.on_frame(sim.frame())
+        assert eng.dev.log[-2:] == [(key, True), (key, False)], name
+    assert not any(code == ecodes.BTN_RIGHT for code, _ in eng.dev.log)   # A is key 5 now, not a right click
+    eng.stop()
+
+
+def test_hotd_right_click_when_pointer_leaves_the_screen_once_per_exit():
+    from evdev import ecodes
+    sim, eng = _hotd_engine(42)
+    t = _run(sim, eng, (0.5, 0.5), 0.0, 30)
+    assert eng.dev.log == []                                    # nothing while on screen
+    t = _run(sim, eng, (0.5, 1.15), t, 30)                      # gun lowered below the screen
+    clicks = [e for e in eng.dev.log if e[0] == ecodes.BTN_RIGHT]
+    assert clicks == [(ecodes.BTN_RIGHT, True), (ecodes.BTN_RIGHT, False)]   # one click, already released
+    t = _run(sim, eng, (0.5, 1.15), t, 100)                     # staying off-screen: no repeated clicks
+    assert len([e for e in eng.dev.log if e[0] == ecodes.BTN_RIGHT]) == 2
+    t = _run(sim, eng, (0.5, 0.5), t, 30)                       # back on screen: re-armed
+    t = _run(sim, eng, (-0.12, 0.5), t, 30)                     # left side this time
+    assert len([e for e in eng.dev.log if e[0] == ecodes.BTN_RIGHT]) == 4
+    eng.stop()
+
+
+def test_hotd_reload_when_leds_vanish_near_an_edge_but_not_in_the_middle():
+    from evdev import ecodes
+    sim, eng = _hotd_engine(43)
+    t = _run(sim, eng, (0.5, 0.5), 0.0, 30)
+    t = _run(sim, eng, (0.5, 0.5), t, 50, lose_leds=True)       # LEDs flicker out in mid-screen: no reload
+    assert eng.dev.log == []
+    t = _run(sim, eng, (0.5, 0.92), t, 30)                      # aim near the bottom edge...
+    t = _run(sim, eng, (0.5, 0.92), t, 5, lose_leds=True)       # ...a 50 ms dropout is ignored
+    assert eng.dev.log == []
+    t = _run(sim, eng, (0.5, 0.92), t, 20, lose_leds=True)      # ...but a real loss near the edge = gun lowered
+    assert (ecodes.BTN_RIGHT, True) in eng.dev.log
+    eng.stop()
+
+
+def test_offscreen_click_is_released_on_stop_and_disabled_by_default():
+    from evdev import ecodes
+    sim, eng = _hotd_engine(44)
+    t = _run(sim, eng, (0.5, 0.5), 0.0, 20)
+    _run(sim, eng, (0.5, 1.15), t, 2)                           # pressed, not yet released
+    assert eng.dev.log[-1] == (ecodes.BTN_RIGHT, True)
+    eng.stop()
+    assert eng.dev.log[-1] == (ecodes.BTN_RIGHT, False)         # never left stuck
+    sim2 = SimWiimote(seed=45, distance=3.6)
+    cal, _ = calibrated(sim2)
+    plain = Engine(sim2, load_config(), calibration=cal, dry_run=True)   # no preset
+    plain.start()
+    _run(sim2, plain, (0.5, 1.15), 0.0, 30)
+    assert plain.dev.log == []
+    plain.stop()
+
+
+def test_unknown_key_in_config_is_ignored_not_fatal(capsys):
+    cfg = load_config()
+    cfg["buttons_minus"]["home"] = "resync"                     # leftover from an old config
+    sim = SimWiimote(seed=46)
+    cal, _ = calibrated(sim)
+    eng = Engine(sim, cfg, calibration=cal, dry_run=True)
+    assert "home" not in eng._map_minus
+    assert "ignoring mapping" in capsys.readouterr().err

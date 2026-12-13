@@ -1,9 +1,9 @@
-"""Wiimote simulée : sert aux tests automatiques et à ``--simulate`` (sans matériel).
+"""Simulated Wiimote: used by the automated tests and by ``--simulate`` (no hardware).
 
-On modélise une vraie caméra pinhole devant un écran plat entouré de 4 LED, avec
-bruit, décalage du centre optique, parallaxe visée/caméra, roulis et ordre
-aléatoire des points (comme le fait le noyau). La « visée » est un point écran
-normalisé (0..1) que l'appelant déplace (ex. avec la souris).
+It models a real pinhole camera in front of a flat screen surrounded by 4 LEDs, with
+noise, optical-centre offset, sights/camera parallax, roll and shuffled point order
+(as the kernel does). The "aim" is a normalised screen point (0..1) that the caller
+moves (e.g. with the mouse).
 """
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ class SimWiimote(BaseSource):
         self.center_px, self.sight_offset, self.roll = center_px, sight_offset_m, math.radians(roll_deg)
         w, h = screen_m
         x1, x2, my = led_layout
-        # 2 LED au-dessus et 2 en dessous de l'écran, vers 1/3 et 2/3 de la largeur
-        # (repère mètres, y vers le bas) : c'est le montage de l'original.
+        # 2 LEDs above and 2 below the screen, at about 1/3 and 2/3 of its width
+        # (metres, y pointing down): this is the original project's layout.
         self.leds = np.array([[x1 * w, -my * h, 0], [x2 * w, -my * h, 0],
                               [x2 * w, (1 + my) * h, 0], [x1 * w, (1 + my) * h, 0]], float)
         self.aim = (0.5, 0.5)
@@ -55,7 +55,7 @@ class SimWiimote(BaseSource):
         aim = aim or self.aim
         w, h = self.screen
         target = np.array([aim[0] * w, aim[1] * h, 0.0])
-        # la visée (organes de visée) est au-dessus de la caméra : décalage vertical
+        # the sights sit above the camera: vertical offset
         cam_pos = np.array([target[0], target[1] - self.sight_offset, -self.distance])
         cam_pos[:2] += np.array([0.0, 0.0])
         fwd = target - cam_pos

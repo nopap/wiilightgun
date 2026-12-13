@@ -1,4 +1,4 @@
-"""Interface Qt 6 (PySide6) : fenêtre principale + assistant de calibration plein écran."""
+"""Qt 6 (PySide6) interface: main window + full-screen calibration wizard."""
 from __future__ import annotations
 
 import math
@@ -29,13 +29,13 @@ def quality(rms: float) -> tuple[str, QColor]:
 
 
 class Bridge(QObject):
-    """Fait passer les images du thread Wiimote vers le thread Qt (signal en file d'attente)."""
+    """Carries frames from the Wiimote thread to the Qt thread (queued signal)."""
     frame = Signal(object)
     status = Signal(bool, str)
 
 
 def draw_camera(p: QPainter, r: QRectF, pts, ok: bool | None = None):
-    """Vue de la caméra IR de la Wiimote (4:3) avec les points détectés."""
+    """View of the Wiimote IR camera (4:3) with the detected points."""
     p.save()
     p.setPen(QPen(GREEN if ok else (ORANGE if pts else QColor(120, 120, 120)), 2))
     p.setBrush(QColor(8, 10, 14))
@@ -49,7 +49,7 @@ def draw_camera(p: QPainter, r: QRectF, pts, ok: bool | None = None):
 
 
 # =========================================================================== #
-# Assistant de calibration
+# Calibration wizard
 # =========================================================================== #
 class CalibrationWindow(QWidget):
     done = Signal(object)   # Calibration | None
@@ -63,9 +63,9 @@ class CalibrationWindow(QWidget):
         self.session = CalibrationSession(margin=margin, aspect=self.aspect)
         self.state = "intro"            # intro -> capture -> verify
         self.auto = False
-        self.points = []                # points IR bruts (pour la mini-vue)
-        self.flash = None               # (couleur, expiration)
-        self.shots: list = []           # impacts pendant la vérification
+        self.points = []                # raw IR points (for the mini view)
+        self.flash = None               # (colour, expiry time)
+        self.shots: list = []           # shots fired during verification
         self.cal: Calibration | None = None
         self.pointer = None
         self._t = 0.0
@@ -77,7 +77,7 @@ class CalibrationWindow(QWidget):
         self.timer = QTimer(self, interval=16, timeout=self._tick)
         self.timer.start()
 
-    # -- affichage sur le bon écran -----------------------------------------------
+    # -- show on the right screen -------------------------------------------------
     def open(self):
         self.setWindowFlag(Qt.FramelessWindowHint, True)
         self.show()
@@ -100,7 +100,7 @@ class CalibrationWindow(QWidget):
         self.done.emit(cal)
         self.close()
 
-    # -- entrées -----------------------------------------------------------------------
+    # -- input -------------------------------------------------------------------------
     def on_frame(self, f: Frame):
         self.points = f.ir
         self._t = f.t
@@ -154,7 +154,7 @@ class CalibrationWindow(QWidget):
         else:
             self._shot(self._t)
 
-    # -- actions ---------------------------------------------------------------------------
+    # -- actions -----------------------------------------------------------------------
     def _shot(self, t: float, auto: bool = False):
         s = self.session
         if self.state == "intro":
@@ -186,7 +186,7 @@ class CalibrationWindow(QWidget):
             self.state, self.cal = "capture", None
 
     def _cycle_margin(self):
-        """+ : éloigne les cibles des bords (10 -> 15 -> 20 -> 25 -> 10 %) et recommence."""
+        """+ : move the targets away from the edges (10 -> 15 -> 20 -> 25 -> 10 %) and start over."""
         self.margin = {0.10: 0.15, 0.15: 0.20, 0.20: 0.25}.get(round(self.margin, 2), 0.10)
         self.session = CalibrationSession(margin=self.margin, aspect=self.aspect)
         self.cal = None
@@ -204,7 +204,7 @@ class CalibrationWindow(QWidget):
     def _tick(self):
         self.update()
 
-    # -- dessin --------------------------------------------------------------------------------
+    # -- painting ----------------------------------------------------------------------------
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -254,7 +254,7 @@ class CalibrationWindow(QWidget):
             elif s.stability < 0.9:
                 text(tr("w_unstable", pct=int(s.stability * 100)), 0.38, 0.024, ORANGE)
             text(tr("w_hint", auto="ON" if self.auto else "OFF"), 0.93, 0.022, QColor(150, 156, 166))
-            for i in range(len(s.targets)):          # progression
+            for i in range(len(s.targets)):          # progress
                 p.setPen(Qt.NoPen); p.setBrush(GREEN if s.samples[i] is not None else QColor(60, 66, 76))
                 p.drawEllipse(QPointF(W / 2 + (i - 4) * H * 0.03, 0.34 * H), H * 0.009, H * 0.009)
         else:  # verify
@@ -283,7 +283,7 @@ class CalibrationWindow(QWidget):
 
 
 # =========================================================================== #
-# Vue caméra de la fenêtre principale
+# Camera view of the main window
 # =========================================================================== #
 class CameraView(QWidget):
     def __init__(self):
@@ -307,12 +307,13 @@ class CameraView(QWidget):
 
 
 # =========================================================================== #
-# Fenêtre principale
+# Main window
 # =========================================================================== #
 class MainWindow(QWidget):
-    def __init__(self, simulate: bool = False):
+    def __init__(self, simulate: bool = False, preset: str | None = None):
         super().__init__()
         self.simulate = simulate
+        self.preset = preset            # e.g. "hotd" (see presets.py)
         self.cfg = config.load_config()
         self.bridge = Bridge()
         if simulate:
@@ -407,7 +408,7 @@ class MainWindow(QWidget):
         root.addLayout(right, 2)
         self.resize(900, 520)
 
-    # -- réglages ------------------------------------------------------------------------
+    # -- settings ------------------------------------------------------------------------
     def _smooth_changed(self, v):
         self.lbl_smooth.setText(f"{tr('smooth')} : {v} %")
         if self.engine:
@@ -426,14 +427,14 @@ class MainWindow(QWidget):
     def _help(self):
         QMessageBox.information(self, tr("help_title"), tr("help_body"))
 
-    # -- état ---------------------------------------------------------------------------------
+    # -- state ---------------------------------------------------------------------------------
     def _on_frame(self, f: Frame):
         self.last_pts = f.ir
 
     def _on_status(self, connected: bool, msg: str):
         self.status_msg = msg if not connected else "connected"
         if not connected and self.engine:
-            pass  # le moteur reste actif : il reprendra à la reconnexion
+            pass  # the engine stays active: it resumes on reconnection
 
     def _refresh(self):
         self.cam.set_points(self.last_pts)
@@ -459,7 +460,7 @@ class MainWindow(QWidget):
         self.btn_on.setEnabled(bool(cal) and (self.src.connected or self.simulate))
         self.btn_on.setText(tr("btn_off") if self.engine else tr("btn_on"))
 
-    # -- assistant -----------------------------------------------------------------------------
+    # -- wizard ---------------------------------------------------------------------------------
     def open_wizard(self):
         idx = self.cmb_screen.currentData() or 0
         screens = QGuiApplication.screens()
@@ -475,7 +476,7 @@ class MainWindow(QWidget):
 
     def _wizard_done(self, cal):
         if cal is not None:
-            if self.wizard:   # mémorise la marge choisie pendant l'assistant (touche +)
+            if self.wizard:   # remember the margin chosen during the wizard (+ key)
                 i = self.cmb_margin.findData(round(self.wizard.margin, 2))
                 if i >= 0:
                     self.cmb_margin.setCurrentIndex(i)
@@ -486,7 +487,7 @@ class MainWindow(QWidget):
         self.raise_()
         self.activateWindow()
 
-    # -- moteur -------------------------------------------------------------------------------------
+    # -- engine ---------------------------------------------------------------------------------------
     def toggle_engine(self):
         if self.engine:
             self.engine.stop()
@@ -494,6 +495,9 @@ class MainWindow(QWidget):
         else:
             try:
                 self.cfg = config.load_config()
+                if self.preset:
+                    from .presets import apply_preset
+                    self.cfg = apply_preset(self.cfg, self.preset)
                 self.engine = Engine(self.src, self.cfg, dry_run=False)
                 self.engine.set_smoothing(self.sld.value() / 100)
                 self.engine.start()
@@ -513,11 +517,11 @@ class MainWindow(QWidget):
         e.accept()
 
 
-def run_gui(simulate: bool = False, calibrate: bool = False) -> int:
+def run_gui(simulate: bool = False, calibrate: bool = False, preset: str | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("wiilightgun")
     app.setDesktopFileName("wiilightgun")
-    w = MainWindow(simulate=simulate)
+    w = MainWindow(simulate=simulate, preset=preset)
     w.show()
     if calibrate:
         QTimer.singleShot(300, w.open_wizard)

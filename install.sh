@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Installation utilisateur (Bazzite / Fedora Atomic compatible : rien n'est écrit dans /usr).
+# User-level install (Bazzite / Fedora Atomic friendly: nothing is written under /usr).
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="$HOME/.local/share/wiilightgun"
 python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install --upgrade pip >/dev/null
-# wheels précompilées uniquement : Bazzite n'a ni gcc ni en-têtes noyau
+# prebuilt wheels only: Bazzite has neither gcc nor kernel headers
 "$APP/venv/bin/pip" install --only-binary=:all: numpy evdev-binary PySide6-Essentials
 "$APP/venv/bin/pip" install --no-deps .
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
@@ -24,5 +24,6 @@ echo
 echo "OK. Appairez la Wiimote (Bluetooth), puis : wiilightgun doctor   et   wiilightgun gui --calibrate"
 echo "Option de lancement Steam (chemin complet, Steam n'a pas ~/.local/bin dans son PATH) :"
 echo "    $HOME/.local/bin/wiilightgun-steam %command%"
+echo "House of the Dead Remake :  $HOME/.local/bin/wiilightgun-steam --hotd %command%"
 echo "En cas de souci : cat ~/.cache/wiilightgun/run.log"
 echo "(si « wiilightgun » est introuvable : ajoutez ~/.local/bin au PATH)"

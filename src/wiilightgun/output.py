@@ -1,4 +1,4 @@
-"""Souris absolue + clavier virtuels via /dev/uinput."""
+"""Virtual absolute mouse + keyboard through /dev/uinput."""
 from __future__ import annotations
 
 ABS_MAX = 32767
@@ -12,15 +12,16 @@ MOUSE = {"mouse_left": "BTN_LEFT", "mouse_right": "BTN_RIGHT", "mouse_middle": "
 
 
 def resolve_key(name: str) -> int:
+    """Key name ("space", "f1", "5", "mouse_left", ...) -> evdev code."""
     from evdev import ecodes
     n = name.strip().lower()
     if n in MOUSE:
         return getattr(ecodes, MOUSE[n])
     code = getattr(ecodes, "KEY_" + _ALIASES.get(n, n.upper()), None)
     if code is None:
-        code = getattr(ecodes, n.upper(), None)  # permet aussi KEY_xxx / BTN_xxx tels quels
+        code = getattr(ecodes, n.upper(), None)  # also accepts raw KEY_xxx / BTN_xxx names
     if not isinstance(code, int):
-        raise ValueError(f"touche inconnue : {name!r}")
+        raise ValueError(f"unknown key: {name!r}")
     return code
 
 
@@ -30,7 +31,7 @@ class VirtualDevices:
         from evdev.uinput import UInputError
         try:
             self._create(mouse_name, keyboard_name, keys, AbsInfo, UInput, e)
-        except UInputError as err:   # pas un OSError : on le normalise pour l'appelant
+        except UInputError as err:   # not an OSError: normalise it for the caller
             raise OSError(str(err)) from err
 
     def _create(self, mouse_name, keyboard_name, keys, AbsInfo, UInput, e):
@@ -44,6 +45,7 @@ class VirtualDevices:
         self._e, self._pos = e, None
 
     def move(self, nx: float, ny: float):
+        """Absolute move; nx, ny in 0..1 over the whole virtual desktop."""
         x = int(min(max(nx, 0.0), 1.0) * ABS_MAX + 0.5)
         y = int(min(max(ny, 0.0), 1.0) * ABS_MAX + 0.5)
         if (x, y) != self._pos:
@@ -53,6 +55,7 @@ class VirtualDevices:
             self.mouse.syn()
 
     def key(self, code: int, down: bool):
+        # mouse buttons live on the pointer device, everything else on the keyboard
         dev = self.mouse if code in (self._e.BTN_LEFT, self._e.BTN_RIGHT, self._e.BTN_MIDDLE) else self.kbd
         dev.write(self._e.EV_KEY, code, 1 if down else 0)
         dev.syn()
@@ -66,7 +69,7 @@ class VirtualDevices:
 
 
 class NullDevices:
-    """Sortie factice (tests / simulation sans /dev/uinput) : garde la trace des événements."""
+    """Fake output (tests / simulation without /dev/uinput): just records the events."""
     def __init__(self):
         self.log: list = []
         self.pos = None

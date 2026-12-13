@@ -1,12 +1,34 @@
 #!/bin/sh
-# Option de lancement Steam :   /chemin/complet/wiilightgun-steam %command%
-# Le pointeur tourne avec un environnement propre (Steam injecte LD_PRELOAD / LD_LIBRARY_PATH qui peuvent
-# casser Python) ; le jeu, lui, retrouve exactement l'environnement de Steam.
+# Steam launch option:   /full/path/to/wiilightgun-steam [--hotd] %command%
+#
+# Examples:
+#   /home/me/.local/bin/wiilightgun-steam %command%
+#   WINEDLLOVERRIDES="winhttp=n,b" /home/me/.local/bin/wiilightgun-steam --hotd %command%
+#
+# The pointer runs with a clean environment (Steam injects LD_PRELOAD / LD_LIBRARY_PATH, which can
+# break Python); the game gets Steam's exact environment back.
+
 BIN="$HOME/.local/share/wiilightgun/venv/bin/wiilightgun"
+
+# Leading wiilightgun options (before the game command)
+RUN_ARGS=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --hotd) RUN_ARGS="$RUN_ARGS --hotd"; shift ;;
+        --wait) RUN_ARGS="$RUN_ARGS --wait $2"; shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+done
+
 export WLG_LD_PRELOAD="${LD_PRELOAD-}" WLG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
 unset LD_PRELOAD LD_LIBRARY_PATH
 if [ ! -x "$BIN" ]; then
     echo "wiilightgun introuvable ($BIN) : le jeu démarre sans pointeur." >&2
+    # restore the environment we cleaned, then start the game on its own
+    [ -n "$WLG_LD_PRELOAD" ] && export LD_PRELOAD="$WLG_LD_PRELOAD"
+    [ -n "$WLG_LD_LIBRARY_PATH" ] && export LD_LIBRARY_PATH="$WLG_LD_LIBRARY_PATH"
     exec "$@"
 fi
-exec "$BIN" run -- "$@"
+# shellcheck disable=SC2086  # RUN_ARGS is intentionally word-split
+exec "$BIN" run $RUN_ARGS -- "$@"

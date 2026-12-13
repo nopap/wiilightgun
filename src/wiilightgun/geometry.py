@@ -1,16 +1,16 @@
-"""Maths du pointeur : homographies, suivi des 4 LED, modèle de calibration, filtre.
+"""Pointer maths: homographies, 4-LED tracking, calibration model, smoothing filter.
 
-Tout est en numpy pur (pas d'OpenCV) et ne dépend d'aucun matériel : testable seul.
+Pure numpy (no OpenCV) and independent of any hardware, so it can be tested on its own.
 
-Principe (identique à l'original, mais avec une calibration beaucoup plus simple) :
+Principle (same idea as the original project, with a much simpler calibration):
 
-1. La caméra IR de la Wiimote voit 4 points (les LED autour de l'écran).
-2. On calcule l'homographie qui envoie ces 4 points sur le carré unité, puis on
-   l'applique au centre de l'image caméra : on obtient ``uv`` = « où la caméra
-   regarde, exprimé dans le repère du rectangle de LED ».
-3. La calibration apprend une homographie ``A`` (3x3) qui convertit ``uv`` en
-   coordonnées écran. Elle absorbe en une seule fois : position réelle des LED,
-   décalage du centre de la caméra, parallaxe entre la visée et la caméra.
+1. The Wiimote IR camera sees 4 points (the LEDs around the screen).
+2. We compute the homography that maps those 4 points onto the unit square, then
+   apply it to the centre of the camera image: this gives ``uv`` = "where the camera
+   is looking, expressed in the frame of the LED rectangle".
+3. Calibration learns a 3x3 homography ``A`` that converts ``uv`` into screen
+   coordinates. It absorbs, in one go: the real LED positions, the offset of the
+   camera centre, and the parallax between the sights and the camera.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-# Résolution de la caméra IR de la Wiimote
+# Wiimote IR camera resolution
 CAM_W, CAM_H = 1024, 768
 UNIT_SQUARE = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=float)
 
@@ -35,7 +35,7 @@ def apply_h(h: np.ndarray, p) -> np.ndarray | None:
 
 
 def homography_from_4(src, dst) -> np.ndarray | None:
-    """Homographie exacte à partir de 4 correspondances (système 8x8)."""
+    """Exact homography from 4 correspondences (8x8 linear system)."""
     a, b = [], []
     for (x, y), (u, v) in zip(src, dst):
         a.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
@@ -57,7 +57,7 @@ def _normalize(pts: np.ndarray):
 
 
 def fit_homography(src, dst, refine: int = 8) -> np.ndarray:
-    """Homographie aux moindres carrés (DLT normalisé + affinage Gauss-Newton)."""
+    """Least-squares homography (normalised DLT + Gauss-Newton refinement)."""
     src = np.asarray(src, float)
     dst = np.asarray(dst, float)
     if len(src) < 4:
@@ -72,7 +72,7 @@ def fit_homography(src, dst, refine: int = 8) -> np.ndarray:
     h = np.linalg.inv(td) @ vt[-1].reshape(3, 3) @ ts
     h /= h[2, 2]
 
-    # Affinage sur l'erreur géométrique (celle qui compte : des pixels écran)
+    # Refine on the geometric error (the one that matters: screen pixels)
     p = h.flatten()[:8].copy()
 
     def resid(p):
@@ -95,10 +95,10 @@ def fit_homography(src, dst, refine: int = 8) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- #
-# Suivi / identification des 4 LED
+# Tracking / identification of the 4 LEDs
 # --------------------------------------------------------------------------- #
 def cam_coords(x: float, y: float) -> np.ndarray:
-    """Pixels caméra -> coordonnées centrées, normalisées (hauteur caméra = 1)."""
+    """Camera pixels -> centred, normalised coordinates (camera height = 1)."""
     return np.array([(x - CAM_W / 2) / CAM_H, (y - CAM_H / 2) / CAM_H])
 
 
@@ -112,26 +112,25 @@ def _is_convex_quad(q: np.ndarray) -> bool:
 
 
 class QuadTracker:
-    """Donne à chaque point IR l'étiquette de sa LED (0..3), image après image.
+    """Gives each IR point the label of its LED (0..3), frame after frame.
 
-    Les étiquettes suivent le rectangle de LED : 0,1,2,3 font le tour du
-    rectangle. On part de l'hypothèse « arme tenue à peu près droite » au
-    démarrage, puis on suit les points d'une image à l'autre : l'orientation ne
-    peut donc plus « sauter ». Avec 3 LED visibles, la 4e est reconstruite
-    (affine) à partir de la dernière image complète.
+    Labels go round the LED rectangle: 0,1,2,3. At start-up we assume "gun held
+    roughly upright", then follow the points from one frame to the next, so the
+    orientation can no longer "jump". With 3 visible LEDs, the 4th is rebuilt
+    (affine) from the last complete frame.
     """
 
-    STALE = 0.5  # s sans image exploitable -> on repart de zéro
+    STALE = 0.5  # seconds without a usable frame -> start again from scratch
 
     def __init__(self):
         self.reset()
 
     def reset(self):
-        self.last: np.ndarray | None = None   # dernière estimation 4x2
-        self.ref: np.ndarray | None = None    # dernière image complète réelle
+        self.last: np.ndarray | None = None   # last estimate, 4x2
+        self.ref: np.ndarray | None = None    # last real, complete frame
         self.t_last = -1e9
 
-    # -- identification à froid ------------------------------------------------
+    # -- cold identification ---------------------------------------------------
     @staticmethod
     def _label_cold(p: np.ndarray) -> np.ndarray | None:
         c = p.mean(axis=0)
@@ -143,13 +142,13 @@ class QuadTracker:
         for s in range(4):
             qq = np.roll(q, -s, axis=0)
             e = qq[1] - qq[0]
-            score = e[0] / (np.linalg.norm(e) + 1e-9)  # l'arête 0->1 doit aller vers +x
+            score = e[0] / (np.linalg.norm(e) + 1e-9)  # edge 0->1 must point towards +x
             if score > best_s:
                 best, best_s = qq, score
         return best
 
     def update(self, pts, t: float):
-        """pts : liste de (x, y) en pixels caméra. Retourne (quad 4x2 | None, nb_points, estimé)."""
+        """pts: list of (x, y) in camera pixels. Returns (quad 4x2 | None, point count, estimated)."""
         n = len(pts)
         P = np.array([cam_coords(x, y) for x, y in pts]) if n else np.zeros((0, 2))
         if t - self.t_last > self.STALE:
@@ -170,7 +169,7 @@ class QuadTracker:
             if quad is not None:
                 self.ref = quad.copy()
         elif n == 3 and self.last is not None and self.ref is not None:
-            # associer les 3 points aux 3 étiquettes les plus proches
+            # match the 3 points to the 3 nearest labels
             import itertools
             best, best_c = None, 1e9
             for labs in itertools.permutations(range(4), 3):
@@ -180,7 +179,7 @@ class QuadTracker:
             miss = ({0, 1, 2, 3} - set(best)).pop()
             src = np.array([self.ref[l] for l in best])
             dst = P[:3]
-            # affine exacte : ref(3 pts) -> courant, appliquée au point manquant
+            # exact affine map: ref (3 pts) -> current, applied to the missing point
             m = np.c_[src, np.ones(3)]
             try:
                 coef = np.linalg.solve(m, dst)
@@ -201,7 +200,7 @@ class QuadTracker:
 
 
 def uv_from_quad(quad: np.ndarray) -> np.ndarray | None:
-    """Où regarde le centre de la caméra, dans le repère (0..1)² du rectangle de LED."""
+    """Where the camera centre is looking, in the (0..1)^2 frame of the LED rectangle."""
     h = homography_from_4(quad, UNIT_SQUARE)
     return None if h is None else apply_h(h, (0.0, 0.0))
 
@@ -210,7 +209,7 @@ def uv_from_quad(quad: np.ndarray) -> np.ndarray | None:
 # Calibration
 # --------------------------------------------------------------------------- #
 def target_grid(margin: float = 0.1):
-    """9 cibles en serpentin (moins de déplacement entre deux tirs)."""
+    """9 targets in a serpentine order (less travel between two shots)."""
     xs = (margin, 0.5, 1 - margin)
     out = []
     for r, y in enumerate(xs):
@@ -221,12 +220,12 @@ def target_grid(margin: float = 0.1):
 
 @dataclass
 class Calibration:
-    matrix: list                      # 3x3 : uv -> écran normalisé (0..1, y vers le bas)
-    rms: float = 0.0                  # erreur RMS, en fraction de la diagonale de l'écran
-    worst: int = -1                   # indice de la cible la moins bien ajustée
+    matrix: list                      # 3x3: uv -> normalised screen (0..1, y pointing down)
+    rms: float = 0.0                  # RMS error, as a fraction of the screen diagonal
+    worst: int = -1                   # index of the worst-fitted target
     errors: list = field(default_factory=list)
     created: str = ""
-    # zone de l'écran visé dans le bureau virtuel (0..1), pour le multi-écran
+    # area of the aimed screen within the virtual desktop (0..1), for multi-monitor
     region: tuple = (0.0, 0.0, 1.0, 1.0)
 
     def screen_pos(self, uv) -> tuple[float, float] | None:
@@ -235,7 +234,7 @@ class Calibration:
 
 
 def fit_calibration(uvs, targets, aspect: float = 16 / 9) -> Calibration:
-    """Ajuste uv -> écran. L'erreur est mesurée dans un repère isotrope (diagonale = 1)."""
+    """Fit uv -> screen. The error is measured in an isotropic frame (diagonal = 1)."""
     h = fit_homography(uvs, targets)
     diag = math.hypot(aspect, 1.0)
     errs = []
@@ -251,7 +250,7 @@ def fit_calibration(uvs, targets, aspect: float = 16 / 9) -> Calibration:
 
 
 # --------------------------------------------------------------------------- #
-# Filtre One-Euro (lissage adaptatif : stable à l'arrêt, sans retard en mouvement)
+# One-Euro filter (adaptive smoothing: steady when still, no lag when moving)
 # --------------------------------------------------------------------------- #
 class OneEuro:
     def __init__(self, strength: float = 0.35, beta: float = 30.0):

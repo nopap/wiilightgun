@@ -1,84 +1,154 @@
-# wiilightgun 2 — pistolet lumineux Wiimote pour Linux (Bazzite / Steam)
+# wiilightgun 2 — Wiimote light gun for Linux (Bazzite / Steam)
 
-Réécriture complète de [arpruss/wii-lightgun](https://github.com/arpruss/wii-lightgun) (MIT, même principe :
-4 LED IR autour de l'écran + homographie), pensée pour Bazzite et la facilité de calibration.
+A full rewrite of [arpruss/wii-lightgun](https://github.com/arpruss/wii-lightgun) (MIT) for Linux and
+Bazzite. Same principle (4 IR LEDs around the screen + homography), but built around an easy calibration.
 
 | | Original | wiilightgun 2 |
 |---|---|---|
-| Langage / GUI | Python 3 + Tk/pygame, OpenCV | Python 3.11+, **Qt 6 (PySide6)**, numpy seul, wheels précompilées (`evdev-binary`, aucun compilateur requis) |
-| Accès Wiimote | pile Bluetooth maison (pydbus/hidapi) | **pilote noyau `hid-wiimote` (evdev)** : reconnexion gérée par BlueZ |
-| Calibration | centre (Wiimote à l'envers) + 4 coins + mesure manuelle des LED | **un seul assistant : 9 tirs**, vérification en direct, auto-diagnostic |
-| Lissage | exponentiel | **One-Euro** (stable à l'arrêt, sans retard en mouvement) |
-| 3 LED visibles | P3P (expérimental) | reconstruction de la 4ᵉ LED |
-| Steam | — | `wiilightgun-steam %command%` (le jeu démarre toujours) |
+| Language / GUI | Python 3 + Tk/pygame, OpenCV | Python 3.11+, **Qt 6 (PySide6)**, numpy only |
+| Wiimote access | home-made Bluetooth stack (pydbus/hidapi) | **`hid-wiimote` kernel driver (evdev)**: reconnection is handled by BlueZ |
+| Dependencies | needs compiling OpenCV / evdev | prebuilt wheels only (`evdev-binary`), no compiler needed |
+| Calibration | centre (Wiimote upside down) + 4 corners + manual LED measurement | **one wizard: 9 shots**, live verification, self-diagnosis |
+| Smoothing | exponential | **One-Euro** (steady when still, no lag when moving) |
+| Only 3 LEDs visible | P3P (experimental) | the 4th LED is reconstructed |
+| Steam | — | `wiilightgun-steam %command%` (the game always starts) |
+| Game presets | — | `--hotd` (The House of the Dead: Remake) |
 
-## Installation (Bazzite)
+## Install (Bazzite)
+
 ```bash
-./install.sh          # venv dans ~/.local/share, règle udev (sudo), lanceur
-wiilightgun doctor    # vérifie tout, lit la caméra IR 4 s
+./install.sh          # venv in ~/.local/share, udev rule (sudo), launchers
+wiilightgun doctor    # checks everything, reads the IR camera for 4 s
 ```
-1. **Appairer la Wiimote** dans les réglages Bluetooth (bouton rouge SYNC ou 1+2 → « Nintendo RVL-CNT-01 »).
-   Le noyau crée alors les périphériques *Nintendo Wii Remote / IR / Nunchuk*.
-2. **Montage** : 2 LED IR au-dessus et 2 en dessous de l'écran, vers 1/3 et 2/3 de la largeur
-   (comme l'original ; ce placement garde les 4 LED dans le champ de la caméra jusque dans les coins).
-3. `wiilightgun gui --calibrate` → suivez l'assistant (fond noir, 9 cibles, bouton B). Refaites-le si vous
-   changez de distance de jeu : la calibration absorbe aussi la parallaxe visée/caméra.
-4. Bouton **Activer le pointeur**, ou sans interface : `wiilightgun run`.
 
-### Dans Steam
-Options de lancement du jeu (**chemin complet**, Steam n'a pas `~/.local/bin` dans son PATH ; `install.sh` l'affiche) :
+1. **Pair the Wiimote** in the system Bluetooth settings (red SYNC button, or 1+2, then add
+   "Nintendo RVL-CNT-01"). The kernel then creates the *Nintendo Wii Remote / IR / Nunchuk* input devices.
+2. **Wire the LEDs** (see below).
+3. `wiilightgun gui --calibrate` and follow the wizard (black background, 9 targets, B button).
+4. Press **Enable pointer**, or run `wiilightgun run` without any window.
 
-    /home/VOTRE_NOM/.local/bin/wiilightgun-steam %command%
+## LED setup
 
-Le jeu démarre **toujours**, même si la Wiimote est absente, non calibrée ou si `/dev/uinput` est refusé : le pointeur
-s'active dès qu'il peut et s'arrête avec le jeu. Les messages vont dans `~/.cache/wiilightgun/run.log`
-(Steam n'affiche pas la sortie des options de lancement). Le script `wiilightgun-steam` isole Python des variables
-`LD_PRELOAD` / `LD_LIBRARY_PATH` de Steam, que le jeu retrouve intactes. Calibrez en mode Bureau ; le mode Jeu
-(gamescope) utilise la calibration enregistrée.
+Put **2 IR LEDs above and 2 below the screen, at about 1/3 and 2/3 of its width** (same as the original
+project). The IR camera only sees about 41° × 31°, so this placement keeps all 4 LEDs in view up to the corners.
 
-### Configuration
-`~/.config/wiilightgun/config.toml` (`wiilightgun config` le crée) : lissage, vibration, mapping des boutons
-(couche alternative en maintenant « − »). Calibrations par Wiimote : `calibration.json`.
+* 940 nm LEDs work. Give **each LED its own resistor**, wired in parallel on the 5 V supply. Example:
+  a 5 mm LED rated 100 mA continuous with Vf ≈ 1.6 V → 47 Ω (≈ 72 mA); a 20 mA LED → 200 Ω, and use 2–3 LEDs
+  per position to get enough light. Use ½ W resistors above ~50 mA.
+* A narrow beam (20°) loses signal off-axis: aim the LEDs at where you play, or lightly sand/tape the dome to
+  widen the beam (test on one LED first).
+* Flickering LEDs that change at random are usually too faint (current too low) or badly powered. Solder
+  rather than using breadboard/Dupont links.
 
-## Assistant de calibration
-Le fond est noir, 9 cibles défilent. Visez le centre, appuyez sur **B** : la visée est moyennée sur les ~250 ms
-*avant* l'appui (le recul de la gâchette ne fausse pas la mesure). **−** revient en arrière, **2** active le tir
-automatique (maintenir la visée 1 s). À la fin, un viseur en direct permet de vérifier ; **A** enregistre,
-**1** recommence, **2** refait la cible la plus décalée. Une erreur < 0,5 % de la diagonale est excellente.
+### How far from the screen?
 
-**LED instables** : l'assistant tolère les coupures de moins de 0,3 s (l'état « 4/4 » ne clignote pas et la capture reste possible), mais affiche un avertissement orange si moins de 90 % des images récentes voient les 4 LED. Dans ce cas, corrigez le montage (plus de lumière : 2-3 LED par position, alimentation stable) ; la tolérance masque le symptôme, pas la cause.
+The limit is vertical (camera field of view ≈ 31°). Share of a **55″** screen where the pointer exists in
+game (simulation):
 
-## Les LED sortent du champ dans les coins ?
-La caméra Wiimote ne voit que ~41° × 31° : dans un coin, une LED peut sortir du champ et la mesure est ignorée.
-1. **Marge des cibles** (Réglages, ou touche **+** de la Wiimote / **M** pendant l'assistant) : 15, 20 ou 25 %
-   au lieu de 10 %. La calibration extrapole jusqu'aux coins sans perte de précision (testé en simulation).
-2. **Reculez** : la limite est verticale (champ de la caméra ≈ 31°). Part de l'écran où le pointeur existe en jeu,
-   mesurée en simulation pour un **55″** (les LED haut/bas au ras du cadre, ou à 10 % de la hauteur) :
+| Distance | LEDs flush with the bezel | LEDs 10 % above/below |
+|---|---|---|
+| 2.0 m | 62 % | 44 % |
+| 2.2 m | 83 % | 63 % |
+| 2.4 m | 98 % | 80 % |
+| 2.5 m | **100 %** | 88 % |
+| 2.8 m | 100 % | 100 % |
 
-   | Distance | LED au ras du cadre | LED à 10 % |
-   |---|---|---|
-   | 2,0 m | 62 % | 44 % |
-   | 2,2 m | 83 % | 63 % |
-   | 2,4 m | 98 % | 80 % |
-   | 2,5 m | **100 %** | 88 % |
-   | 2,8 m | 100 % | 100 % |
+Rule of thumb: distance ≥ 3.6 × the screen height (LEDs flush with the bezel). A larger *target margin* lets
+you **calibrate** closer, but it does not create a pointer where the LEDs are out of view while playing.
 
-   Ordre de grandeur : distance ≥ 3,6 × la hauteur de l'écran (LED au ras du cadre). Une marge de cibles plus
-   grande permet de *calibrer* plus près, mais ne fait pas apparaître de pointeur dans les zones où les LED sont
-   hors champ en jeu.
-3. **Rapprochez les LED de l'écran** (haut et bas au ras du cadre plutôt qu'à 10 % de marge) et orientez-les
-   vers la zone de jeu.
+## Calibration wizard
 
-## Mode simulation (sans matériel)
-`wiilightgun gui --simulate` : la souris joue le pistolet dans l'assistant. `pytest` valide le calcul
-(calibration, étiquetage, 3 LED, filtre, boutons) sur une caméra simulée.
+The background is black and 9 targets appear one by one. Aim at the centre of each and press **B**. The aim
+is averaged over the ~250 ms *before* the press, so the trigger pull does not spoil the measurement.
 
-## Limites connues (honnêtes)
-- **Non testé sur une vraie Wiimote** : l'environnement de développement n'avait ni Bluetooth ni uinput.
-  Les maths et l'interface sont testées en simulation ; le lien evdev/uinput suit la documentation du noyau.
-  Si quelque chose cloche : `wiilightgun doctor` puis ouvrez un ticket avec sa sortie.
-- Sensibilité IR fixée par le pilote noyau (non réglable, contrairement à l'original).
-- Pas de Joy-Con, Quest, Balance Board, ni de mode 2 LED (barre de capteurs) ; pas de correction par
-  accéléromètre : démarrez l'arme à peu près droite (le suivi gère ensuite le roulis).
-- Souris *absolue* via uinput : OK sous X11/XWayland ; sous Wayland (KDE/gamescope) à vérifier selon le jeu.
-  En multi-écran, l'écran choisi dans la fenêtre est mappé dans le bureau virtuel.
+* **−** goes back one target, **2** toggles auto-shoot (hold your aim for 1 s).
+* At the end, a live crosshair lets you check the result: **A** saves, **1** starts over, **2** redoes the
+  worst target. An error below 0.5 % of the screen diagonal is excellent.
+* **LEDs leave the view in the corners?** Press **+** (or **M** on the keyboard) to move the targets away from
+  the edges (10 → 15 → 20 → 25 %). The calibration extrapolates to the corners with no loss of accuracy (tested
+  in simulation). The same setting is in the main window.
+* **Unstable LEDs:** drops shorter than 0.3 s are tolerated (the "4/4" status does not flicker and capture
+  still works). An orange warning appears if fewer than 90 % of recent frames see all 4 LEDs: fix the hardware
+  (more light, stable power), the tolerance only hides the symptom.
+
+## Steam
+
+Launch options for the game (**full path**: Steam does not have `~/.local/bin` in its PATH; `install.sh`
+prints it):
+
+    /home/YOUR_NAME/.local/bin/wiilightgun-steam %command%
+
+The game **always starts**, even if the Wiimote is missing, not calibrated or `/dev/uinput` is refused: the
+pointer starts as soon as it can and stops with the game. Messages go to `~/.cache/wiilightgun/run.log`
+(Steam hides the output of launch options). The `wiilightgun-steam` script isolates Python from Steam's
+`LD_PRELOAD` / `LD_LIBRARY_PATH`, and the game gets them back untouched. Calibrate in Desktop mode; Game
+mode (gamescope) uses the saved calibration.
+
+### The House of the Dead: Remake (`--hotd`)
+
+    WINEDLLOVERRIDES="winhttp=n,b" /home/YOUR_NAME/.local/bin/wiilightgun-steam --hotd %command%
+
+The preset changes three things:
+
+| Wiimote | Sends |
+|---|---|
+| **1** / **2** | keyboard **1** / **2** |
+| **A** | keyboard **5** |
+| pointer **leaves the screen** | automatic **right click** (reload by raising or lowering the gun) |
+
+`B` stays the left click (fire). The reload click fires **once per exit**: the pointer must come back on
+screen before it can fire again. "Leaving the screen" means a computed position more than 3 % beyond an edge,
+or the LEDs vanishing for more than 0.1 s while you were aiming within 20 % of an edge (gun raised or
+lowered out of the camera view). A shorter dropout, or one in the middle of the screen, is ignored.
+
+The game ignores a plain absolute mouse (the crosshair stays in the middle). It was reported to work with a
+community BepInEx lightgun patch installed in the game folder and the `WINEDLLOVERRIDES` variable above, which
+BepInEx needs under Proton. Also try disabling Steam Input for the game. `--hotd` also works with the GUI:
+`wiilightgun gui --hotd`.
+
+The same click can be enabled for any game without the preset, in the config file:
+
+```toml
+[offscreen]
+click = "mouse_right"
+```
+
+## Configuration
+
+`~/.config/wiilightgun/config.toml` (`wiilightgun config` creates it): smoothing, rumble, calibration target
+margin, button mapping (alternative layer while holding "−"), automatic off-screen click. Calibrations are
+stored per Wiimote in `calibration.json`. Unknown key names in the mapping are ignored with a warning.
+
+## Troubleshooting
+
+`wiilightgun doctor` checks the kernel driver, `/dev/uinput`, BlueZ and the IR camera. When the pointer
+does not move in a game, read `~/.cache/wiilightgun/run.log`:
+
+| Message | Cause |
+|---|---|
+| no calibration | run `wiilightgun gui --calibrate` |
+| Wiimote not connected | press a button on the Wiimote, see `doctor` |
+| virtual mouse impossible | `/dev/uinput` is not accessible: udev rule from `install.sh`, then reboot |
+| no position computed: N LEDs seen | the 4 LEDs are not visible: aim at the screen |
+| pointer lost / no more frames | LEDs switched off or out of view / Wiimote asleep or disconnected |
+| the pointer is moving | wiilightgun works: the game ignores the virtual mouse |
+
+Note: command-line and log messages are currently in French; the GUI follows the system language (FR/EN).
+
+## Simulation mode (no hardware)
+
+`wiilightgun gui --simulate`: the mouse plays the gun in the wizard. `pytest` validates the maths
+(calibration, LED labelling, 3-LED reconstruction, filter, buttons, off-screen click) on a simulated camera.
+
+## Known limitations
+
+* **Developed without access to a Wiimote**: the maths and the interface are tested in simulation (no
+  Bluetooth or uinput in the development environment). The evdev/uinput layer follows the kernel documentation
+  and has since been confirmed working by a user on Bazzite. Open an issue with the output of
+  `wiilightgun doctor` if something is wrong.
+* IR sensitivity is fixed by the kernel driver (not adjustable, unlike the original).
+* No Joy-Con, Quest, Balance Board, no 2-LED (sensor bar) mode, no accelerometer correction: start with the
+  gun roughly upright (the tracking then handles roll).
+* The virtual mouse is *absolute* (uinput): fine under X11/XWayland; under Wayland/gamescope it depends on
+  the game. Games that lock the cursor and read relative movement ignore it (see `--hotd` above).
+* Multi-monitor: the screen chosen in the window is mapped into the virtual desktop.

@@ -1,4 +1,4 @@
-"""Ligne de commande : gui | run | doctor | config | reset-calibration."""
+"""Command line: gui | run | doctor | config | reset-calibration."""
 from __future__ import annotations
 
 import argparse
@@ -54,7 +54,7 @@ def _log_path():
 
 
 def _log(msg: str):
-    """Affiche ET écrit dans ~/.cache/wiilightgun/run.log (Steam masque la sortie des options de lancement)."""
+    """Print AND append to ~/.cache/wiilightgun/run.log (Steam hides the output of launch options)."""
     line = f"{time.strftime('%H:%M:%S')} {msg}"
     print(line, file=sys.stderr, flush=True)
     try:
@@ -66,7 +66,7 @@ def _log(msg: str):
 
 
 def _child_env() -> dict:
-    """Environnement du jeu : celui de Steam, restauré si le wrapper l'a nettoyé pour nous."""
+    """Environment for the game: Steam's own, restored if the wrapper script cleaned it up for us."""
     env = dict(os.environ)
     for var in ("LD_PRELOAD", "LD_LIBRARY_PATH"):
         saved = env.pop("WLG_" + var, None)
@@ -79,10 +79,13 @@ def _child_env() -> dict:
 
 
 def cmd_run(a) -> int:
-    """Le pointeur est un *plus* : avec une commande, le jeu démarre quoi qu'il arrive."""
+    """The pointer is a bonus: when given a command, the game starts no matter what."""
     from .engine import Engine
     cmd = (a.command[1:] if a.command and a.command[0] == "--" else a.command) or None
     cfg = config.load_config()
+    if a.hotd:
+        from .presets import apply_preset
+        cfg = apply_preset(cfg, "hotd")
     if a.simulate:
         from .sim import SimWiimote
         src = SimWiimote()
@@ -90,6 +93,9 @@ def cmd_run(a) -> int:
         from .wiimote import Wiimote
         src = Wiimote(grab=bool(cfg["pointer"]["grab"]))
     src.add_status_listener(lambda ok, msg: _log("Wiimote connectée." if ok else f"Wiimote : {msg or 'déconnectée'}"))
+    if a.hotd:
+        _log("Preset HOTD : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique hors écran (recharge).")
+    src.on_error = lambda m: _log("Erreur interne :\n" + m)
     src.start()
     _log(f"wiilightgun {__version__} — jeu : {cmd[0] if cmd else '(aucun)'}")
     stop = threading.Event()
@@ -98,6 +104,7 @@ def cmd_run(a) -> int:
     def supervise():
         warned: set[str] = set()
         t_engine = time.monotonic()
+        last_health = ["ok"]
 
         def warn(key, msg):
             if key not in warned:
@@ -117,11 +124,20 @@ def cmd_run(a) -> int:
                     except Exception as e:  # noqa: BLE001
                         warn("uinput", f"Souris virtuelle impossible : {e} — voir install.sh (règle udev).")
             eng = state["eng"]
-            if eng is not None:   # diagnostic : pourquoi le curseur ne bouge pas ?
-                if eng.pointer is not None:
-                    warn("moving", "Le pointeur bouge (position calculée) : si le jeu ne réagit pas, il ignore la souris virtuelle.")
-                elif time.monotonic() - t_engine > 5:
-                    warn("noled", f"Aucune position calculée : {eng.visible} LED vue(s) sur 4 — visez l'écran ; voir « wiilightgun doctor ».")
+            if eng is not None:   # diagnostics: why is the cursor not moving (any more)?
+                now = time.monotonic()
+                if eng.pointer is None and now - t_engine > 5:
+                    warn("noled0", f"Aucune position calculée : {eng.visible} LED vue(s) sur 4 — visez l'écran ; voir « wiilightgun doctor ».")
+                kind, secs = eng.health(now)
+                if kind != last_health[0]:
+                    if kind == "silent":
+                        _log(f"Plus aucune image de la Wiimote depuis {secs:.0f} s (connectée : {src.connected}) : "
+                             "Wiimote endormie/déconnectée ? Appuyez sur un bouton.")
+                    elif kind == "lost":
+                        _log(f"Pointeur perdu depuis {secs:.0f} s : {eng.visible} LED vue(s) sur 4 — LED éteintes ou hors champ ?")
+                    elif last_health[0] != "ok":
+                        _log("Pointeur retrouvé.")
+                    last_health[0] = kind
             stop.wait(0.5)
 
     threading.Thread(target=supervise, daemon=True, name="supervisor").start()
@@ -131,7 +147,7 @@ def cmd_run(a) -> int:
     rc = 0
     try:
         if cmd:
-            # on laisse un court instant au pointeur pour être prêt, puis le jeu démarre dans tous les cas
+            # give the pointer a short moment to become ready, then start the game in any case
             t0 = time.monotonic()
             while state["eng"] is None and time.monotonic() - t0 < a.wait and not stop.is_set():
                 time.sleep(0.1)
@@ -161,7 +177,7 @@ def cmd_run(a) -> int:
 
 def cmd_gui(a) -> int:
     from .gui import run_gui
-    return run_gui(simulate=a.simulate, calibrate=a.calibrate)
+    return run_gui(simulate=a.simulate, calibrate=a.calibrate, preset="hotd" if a.hotd else None)
 
 
 def cmd_config(a) -> int:
@@ -181,10 +197,12 @@ def main(argv=None) -> int:
     g = sub.add_parser("gui", help="interface graphique (défaut)")
     g.add_argument("--calibrate", action="store_true", help="ouvre directement l'assistant")
     g.add_argument("--simulate", action="store_true", help="Wiimote simulée : la souris joue le rôle du pistolet")
+    g.add_argument("--hotd", action="store_true", help="preset The House of the Dead: Remake : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     g.set_defaults(fn=cmd_gui)
     r = sub.add_parser("run", help="pointeur sans interface ; « run -- jeu » le lance et s'arrête avec lui")
     r.add_argument("--wait", type=float, default=4, help="secondes d'attente du pointeur avant de lancer le jeu")
     r.add_argument("--simulate", action="store_true")
+    r.add_argument("--hotd", action="store_true", help="preset The House of the Dead: Remake : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     r.add_argument("command", nargs=argparse.REMAINDER)
     r.set_defaults(fn=cmd_run)
     sub.add_parser("doctor", help="diagnostic").set_defaults(fn=cmd_doctor)

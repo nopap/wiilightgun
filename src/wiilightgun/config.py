@@ -1,4 +1,4 @@
-"""Configuration utilisateur (TOML, lisible/éditable) et calibrations (JSON, écrites par l'app)."""
+"""User configuration (TOML, human-editable) and calibrations (JSON, written by the app)."""
 from __future__ import annotations
 
 import json
@@ -11,22 +11,27 @@ CONFIG_FILE = CONFIG_DIR / "config.toml"
 CALIB_FILE = CONFIG_DIR / "calibration.json"
 
 DEFAULT_TOML = """\
-# wiilightgun — configuration. Redémarrez le pointeur après modification.
+# wiilightgun configuration. Restart the pointer after editing.
 
 [pointer]
-smoothing = 0.35      # 0 = aucun lissage ... 1 = très fort (filtre adaptatif One-Euro)
-rumble    = true      # vibration de la Wiimote au tir (bouton mappé sur mouse_left)
-grab      = true      # empêche le bureau / Steam Input de voir aussi les boutons de la Wiimote
+smoothing = 0.35      # 0 = no smoothing ... 1 = very strong (adaptive One-Euro filter)
+rumble    = true      # vibrate the Wiimote when firing (button mapped to mouse_left)
+grab      = true      # hide the Wiimote buttons from the desktop / Steam Input
 
 [calibration]
-margin = 0.10     # distance des cibles au bord de l'écran (0.10 à 0.25) ; augmentez si les LED sortent du champ dans les coins
+margin = 0.10     # distance of the targets from the screen edge (0.10 to 0.25); raise it if LEDs leave the view in the corners
 
 [output]
 mouse_name    = "LightgunMouse"
 keyboard_name = "WiimoteButtons"
 
-# Boutons Wiimote : a b one two plus minus home up down left right  |  Nunchuk : c z
-# Cibles : mouse_left mouse_right mouse_middle, ou n'importe quelle touche evdev
+# Optional: click automatically when the pointer leaves the screen (e.g. reload by raising or
+# lowering the gun). "" disables it. `wiilightgun run --hotd` enables it with mouse_right.
+[offscreen]
+click = ""
+
+# Wiimote buttons: a b one two plus minus home up down left right  |  Nunchuk: c z
+# Targets: mouse_left mouse_right mouse_middle, or any evdev key name
 #          (a..z, 0..9, space, enter, esc, tab, f1..f12, up, down, left, right, leftctrl, ...)
 [buttons]
 b = "mouse_left"
@@ -42,7 +47,7 @@ down = "down"
 left = "left"
 right = "right"
 
-# Couche alternative tant que « − » (minus) est maintenu
+# Alternative layer while "-" (minus) is held down
 [buttons_minus]
 up = "f7"
 down = "f6"
@@ -68,7 +73,7 @@ def load_config() -> dict:
     for section, val in user.items():
         if isinstance(val, dict) and isinstance(cfg.get(section), dict):
             if section.startswith("buttons"):
-                cfg[section] = val          # un mapping utilisateur remplace entièrement le défaut
+                cfg[section] = val          # a user mapping completely replaces the default one
             else:
                 cfg[section].update(val)
         else:
@@ -83,25 +88,43 @@ def write_default_config(force: bool = False) -> Path:
     return CONFIG_FILE
 
 
-def set_pointer_option(key: str, value, section: str = "pointer"):
-    """Met à jour une clé d'une section en conservant le reste du fichier (édition textuelle simple)."""
+def _toml_value(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return f"{value:g}"
+    return '"' + str(value).replace('"', '\\"') + '"'
+
+
+def set_option(section: str, key: str, value):
+    """Update (or add) section.key while preserving comments and the rest of the file."""
     write_default_config()
     lines = CONFIG_FILE.read_text(encoding="utf-8").splitlines()
-    out, in_ptr, done = [], False, False
-    val = ("true" if value else "false") if isinstance(value, bool) else (f"{value:.2f}" if isinstance(value, float) else str(value))
-    for ln in lines:
+    val = _toml_value(value)
+    cur, sec_start, done = None, None, False
+    for i, ln in enumerate(lines):
         st = ln.strip()
         if st.startswith("["):
-            in_ptr = st == f"[{section}]"
-        if in_ptr and not done and st.split("=")[0].strip() == key:
+            cur = st.strip("[]")
+            if cur == section:
+                sec_start = i
+        elif cur == section and not done and st.split("=")[0].strip() == key and "=" in st:
             comment = ln.split("#", 1)[1] if "#" in ln else ""
-            ln = f"{key} = {val}" + (f"      #{comment}" if comment else "")
+            lines[i] = f"{key} = {val}" + (f"      #{comment}" if comment else "")
             done = True
-        out.append(ln)
-    CONFIG_FILE.write_text("\n".join(out) + "\n", encoding="utf-8")
+    if not done:
+        if sec_start is None:
+            lines += ["", f"[{section}]", f"{key} = {val}"]
+        else:
+            lines.insert(sec_start + 1, f"{key} = {val}")
+    CONFIG_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-# -- calibrations (une par Wiimote, + « last » comme repli) ----------------------------
+def set_pointer_option(key: str, value, section: str = "pointer"):
+    set_option(section, key, value)
+
+
+# -- calibrations (one per Wiimote, plus "last" as a fallback) ---------------------------
 def load_calibrations() -> dict:
     try:
         return json.loads(CALIB_FILE.read_text(encoding="utf-8"))

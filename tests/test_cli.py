@@ -5,7 +5,7 @@ from wiilightgun import cli
 
 def run(args, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))   # pas de calibration -> pas de pointeur
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))   # no calibration -> no pointer
     return cli.main(args)
 
 
@@ -38,3 +38,8 @@ def test_steam_environment_is_restored_for_the_game(monkeypatch):
     env = cli._child_env()
     assert env["LD_PRELOAD"] == "/steam/overlay.so"
     assert "LD_LIBRARY_PATH" not in env and not any(k.startswith("WLG_") for k in env)
+
+
+def test_hotd_flag_is_accepted_and_logged(monkeypatch, tmp_path):
+    assert run(["run", "--simulate", "--hotd", "--wait", "0.2", "--", sys.executable, "-c", "pass"], monkeypatch, tmp_path) == 0
+    assert "HOTD" in (tmp_path / "cache" / "wiilightgun" / "run.log").read_text()
