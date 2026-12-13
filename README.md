@@ -109,7 +109,12 @@ lowered out of the camera view). A shorter dropout, or one in the middle of the 
 
 The game ignores a plain absolute mouse (the crosshair stays in the middle). It was reported to work with a
 community BepInEx lightgun patch installed in the game folder and the `WINEDLLOVERRIDES` variable above, which
-BepInEx needs under Proton. Also try disabling Steam Input for the game. `--hotd` also works with the GUI:
+BepInEx needs under Proton. Also try disabling Steam Input for the game.
+
+**Important:** in the game / patch settings, enable the option that **shows the mouse pointer**. With the
+pointer hidden the game locks the cursor after a few seconds and ignores the (absolute) virtual mouse, so the
+crosshair freezes even though wiilightgun keeps sending positions (the `[heartbeat]` lines in `run.log` keep
+changing). With the pointer shown, the crosshair keeps following the gun. `--hotd` also works with the GUI:
 `wiilightgun gui --hotd`.
 
 The same click can be enabled for any game without the preset, in the config file:
