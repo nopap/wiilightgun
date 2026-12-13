@@ -121,8 +121,13 @@ class QuadTracker:
     """
 
     STALE = 0.5  # seconds without a usable frame -> start again from scratch
+    MATCH_MAX = 0.3  # max distance (normalised units) between a seen point and the label it is matched to
 
-    def __init__(self):
+    def __init__(self, degraded: bool = False):
+        # degraded=True: keep tracking with only 2 LEDs (similarity transform) or 1 LED (translation),
+        # estimated from the last complete frame. Less exact than 4 LEDs, but the pointer no longer
+        # freezes when the camera cannot see the whole LED rectangle (screen edges at a short distance).
+        self.degraded = degraded
         self.reset()
 
     def reset(self):
@@ -193,10 +198,39 @@ class QuadTracker:
                 return None, n, False
             estimated = True
 
+        elif n in (1, 2) and self.degraded and self.last is not None and self.ref is not None:
+            quad = self._degraded(P)
+            estimated = quad is not None
+
         if quad is None:
             return None, n, False
         self.last, self.t_last = quad, t
         return quad, n, estimated
+
+    def _degraded(self, P: np.ndarray):
+        """Estimate the whole quad from 1 or 2 visible LEDs, relative to the last complete frame."""
+        import itertools
+        n = len(P)
+        best, best_c = None, 1e9
+        for labs in itertools.permutations(range(4), n):
+            c = sum(np.sum((P[i] - self.last[l]) ** 2) for i, l in enumerate(labs))
+            if c < best_c:
+                best, best_c = labs, c
+        if best_c > n * self.MATCH_MAX ** 2:          # too far from anything we know: probably a reflection
+            return None
+        if n == 2:
+            r1, r2 = self.ref[best[0]], self.ref[best[1]]
+            zr, zp = complex(*(r2 - r1)), complex(*(P[1] - P[0]))
+            if abs(zr) < 1e-9:
+                return None
+            z = zp / zr                                  # rotation + scale between the reference and now
+            if not (0.5 < abs(z) < 2.0) or abs(math.atan2(z.imag, z.real)) > math.radians(60):
+                return None
+            quad = np.array([[w.real, w.imag] for w in
+                             (z * complex(*(q - r1)) + complex(*P[0]) for q in self.ref)])
+        else:
+            quad = self.ref + (P[0] - self.ref[best[0]])  # translation only
+        return quad if _is_convex_quad(quad) else None
 
 
 def uv_from_quad(quad: np.ndarray) -> np.ndarray | None:

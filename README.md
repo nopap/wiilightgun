@@ -53,7 +53,13 @@ game (simulation):
 | 2.5 m | **100 %** | 88 % |
 | 2.8 m | 100 % | 100 % |
 
-Rule of thumb: distance ≥ 3.6 × the screen height (LEDs flush with the bezel). A larger *target margin* lets
+Rule of thumb: distance ≥ 3.6 × the screen height (LEDs flush with the bezel).
+
+**Closer than that**, the pointer would freeze near the top/bottom edges (the log says "pointer lost: 1 LED
+seen"). With `degraded_tracking = true` (default, `[pointer]` in the config) wiilightgun keeps following the
+aim with only 2 LEDs (rotation + scale from the last complete frame) or 1 LED (translation). In simulation at
+2 m on a 55″ screen this raises the covered share of the screen from 63 % to 77 % with 0.1–0.3 % error; the
+rest still has no LED in view at all, which only more distance or LEDs closer to the screen centre can fix. A larger *target margin* lets
 you **calibrate** closer, but it does not create a pointer where the LEDs are out of view while playing.
 
 ## Calibration wizard
@@ -116,7 +122,7 @@ click = "mouse_right"
 ## Configuration
 
 `~/.config/wiilightgun/config.toml` (`wiilightgun config` creates it): smoothing, rumble, calibration target
-margin, button mapping (alternative layer while holding "−"), automatic off-screen click. Calibrations are
+margin, degraded tracking, button mapping (alternative layer while holding "−"), automatic off-screen click. Calibrations are
 stored per Wiimote in `calibration.json`. Unknown key names in the mapping are ignored with a warning.
 
 ## Troubleshooting
@@ -132,6 +138,11 @@ does not move in a game, read `~/.cache/wiilightgun/run.log`:
 | no position computed: N LEDs seen | the 4 LEDs are not visible: aim at the screen |
 | pointer lost / no more frames | LEDs switched off or out of view / Wiimote asleep or disconnected |
 | the pointer is moving | wiilightgun works: the game ignores the virtual mouse |
+
+While the game runs, a `[heartbeat]` line is written to the log every 5 s (`frames`, `moves`, last pointer
+position, LEDs seen). If the crosshair freezes but `moves` keeps increasing and the position keeps changing,
+wiilightgun is still sending positions and the problem is between the virtual mouse and the game (focus,
+cursor lock, Steam Input); if the numbers stop, the problem is on the Wiimote / LED side.
 
 Note: command-line and log messages are currently in French; the GUI follows the system language (FR/EN).
 

@@ -53,13 +53,17 @@ def _log_path():
     return os.path.join(base, "wiilightgun", "run.log")
 
 
-def _log(msg: str):
+def _log(msg: str, echo: bool = True):
     """Print AND append to ~/.cache/wiilightgun/run.log (Steam hides the output of launch options)."""
     line = f"{time.strftime('%H:%M:%S')} {msg}"
-    print(line, file=sys.stderr, flush=True)
+    if echo:
+        print(line, file=sys.stderr, flush=True)
     try:
-        os.makedirs(os.path.dirname(_log_path()), exist_ok=True)
-        with open(_log_path(), "a", encoding="utf-8") as fh:
+        path = _log_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) > 1_000_000:   # keep the log small
+            os.replace(path, path + ".old")
+        with open(path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
     except OSError:
         pass
@@ -105,6 +109,7 @@ def cmd_run(a) -> int:
         warned: set[str] = set()
         t_engine = time.monotonic()
         last_health = ["ok"]
+        last_beat = [0.0]
 
         def warn(key, msg):
             if key not in warned:
@@ -138,6 +143,12 @@ def cmd_run(a) -> int:
                     elif last_health[0] != "ok":
                         _log("Pointeur retrouvé.")
                     last_health[0] = kind
+            if eng is not None and time.monotonic() - last_beat[0] >= 5:
+                # heartbeat (file only): tells whether wiilightgun is still sending positions when a game freezes
+                last_beat[0] = time.monotonic()
+                ptr = f"({eng.pointer[0]:.3f}, {eng.pointer[1]:.3f})" if eng.pointer else "-"
+                _log(f"[heartbeat] frames={eng.frames} moves={eng.moves} pointeur={ptr} LED={eng.visible}/4 "
+                     f"etat={eng.health(time.monotonic())[0]}", echo=False)
             stop.wait(0.5)
 
     threading.Thread(target=supervise, daemon=True, name="supervisor").start()

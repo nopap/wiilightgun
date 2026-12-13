@@ -333,3 +333,64 @@ def test_unknown_key_in_config_is_ignored_not_fatal(capsys):
     eng = Engine(sim, cfg, calibration=cal, dry_run=True)
     assert "home" not in eng._map_minus
     assert "ignoring mapping" in capsys.readouterr().err
+
+
+# ---- degraded tracking (1-2 LEDs in view) ------------------------------------------------------
+def _hide_far_leds(points, keep):
+    """Keep only the `keep` LEDs with the smallest image y (the ones nearest the top of the camera image)."""
+    return sorted(points, key=lambda p: p[1])[:keep]
+
+
+@pytest.mark.parametrize("keep,tol", [(2, 0.004), (1, 0.01)])
+def test_degraded_tracking_follows_aim_with_two_or_one_leds(keep, tol):
+    sim = SimWiimote(seed=51, distance=3.6, noise_px=0.2)
+    cal, t = calibrated(sim)
+    tr = QuadTracker(degraded=True)
+    sim.set_aim(0.5, 0.5)
+    for i in range(10):
+        f = sim.frame(); tr.update(f.ir, t + i * 0.01)             # establish a full reference frame
+    t += 0.2
+    worst = 0.0
+    for k in range(1, 21):                                       # aim moves up while the lower LEDs drop out of view
+        ay = 0.5 - 0.02 * k
+        sim.set_aim(0.5, ay)
+        f = sim.frame()
+        quad, n, est = tr.update(_hide_far_leds(f.ir, keep), t + k * 0.01)
+        assert quad is not None and est and n == keep
+        p = cal.screen_pos(uv_from_quad(quad))
+        worst = max(worst, math.hypot((p[0] - 0.5) * 16 / 9, p[1] - ay) / DIAG)
+    assert worst < tol
+
+
+def test_degraded_tracking_is_off_by_default_and_rejects_outliers():
+    sim = SimWiimote(seed=52, distance=3.6)
+    cal, t = calibrated(sim)
+    sim.set_aim(0.5, 0.5)
+    plain, deg = QuadTracker(), QuadTracker(degraded=True)
+    for i in range(10):
+        f = sim.frame(); plain.update(f.ir, t + i * 0.01); deg.update(f.ir, t + i * 0.01)
+    t += 0.2
+    two = _hide_far_leds(sim.frame().ir, 2)
+    assert plain.update(two, t)[0] is None                       # default behaviour unchanged
+    assert deg.update(two, t)[0] is not None
+    stray = [(10.0, 10.0)]                                       # a reflection far from every known LED
+    assert deg.update(stray, t + 0.01)[0] is None
+
+
+def test_non_finite_position_does_not_break_the_engine():
+    sim = SimWiimote(seed=61, distance=3.6)
+    cal, _ = calibrated(sim)
+    eng = Engine(sim, load_config(), calibration=cal, dry_run=True)
+    eng.start()
+    sim.set_aim(0.5, 0.5)
+    for _ in range(5):
+        eng.on_frame(sim.frame())
+    moves = eng.moves
+    good = cal.screen_pos
+    cal.screen_pos = lambda uv: (float("nan"), 0.5)         # a corrupted position
+    eng.on_frame(sim.frame())
+    cal.screen_pos = good
+    for _ in range(5):                                       # tracking resumes normally afterwards
+        eng.on_frame(sim.frame())
+    assert eng.moves > moves and abs(eng.dev.pos[0] - 0.5) < 0.02
+    eng.stop()

@@ -17,6 +17,7 @@ DEFAULT_TOML = """\
 smoothing = 0.35      # 0 = no smoothing ... 1 = very strong (adaptive One-Euro filter)
 rumble    = true      # vibrate the Wiimote when firing (button mapped to mouse_left)
 grab      = true      # hide the Wiimote buttons from the desktop / Steam Input
+degraded_tracking = true   # keep following the aim with only 1-2 LEDs in view (less exact than 4)
 
 [calibration]
 margin = 0.10     # distance of the targets from the screen edge (0.10 to 0.25); raise it if LEDs leave the view in the corners

@@ -1,6 +1,7 @@
 """Engine: Wiimote frames -> pointer position -> virtual mouse / keyboard."""
 from __future__ import annotations
 
+import math
 import sys
 import time
 
@@ -22,7 +23,7 @@ class Engine:
     def __init__(self, source: BaseSource, cfg: dict, calibration: Calibration | None = None, dry_run: bool = False):
         self.src, self.cfg, self.dry = source, cfg, dry_run
         self.calibration = calibration
-        self.tracker = QuadTracker()
+        self.tracker = QuadTracker(degraded=bool(cfg["pointer"].get("degraded_tracking", True)))
         self.filter = OneEuro(float(cfg["pointer"]["smoothing"]))
         self.dev = None
         self.running = False
@@ -30,6 +31,7 @@ class Engine:
         self.estimated = False
         self.pointer: tuple[float, float] | None = None
         self.frames = 0
+        self.moves = 0                # number of cursor moves actually sent to the virtual mouse
         self.last_frame = self.last_pointer = None   # time.monotonic() of the last frame / position
         self._held: dict[str, int] = {}  # Wiimote button -> code actually sent (so we release the right key)
         self._map = self._compile(cfg.get("buttons", {}))
@@ -115,11 +117,15 @@ class Engine:
         if pos is None:
             return None
         x, y = self.filter(pos, f.t)
+        if not (math.isfinite(x) and math.isfinite(y)):
+            self.filter = OneEuro(float(self.cfg["pointer"]["smoothing"]))   # never let a NaN stick in the filter
+            return None
         self.pointer = (float(x), float(y))
         self.last_pointer = time.monotonic()
         rx, ry, rw, rh = self.calibration.region          # aimed screen -> virtual desktop
         cx, cy = min(max(self.pointer[0], 0.0), 1.0), min(max(self.pointer[1], 0.0), 1.0)
         self.dev.move(rx + cx * rw, ry + cy * rh)           # the cursor stays on the screen edge
+        self.moves += 1
         return self.pointer                                 # ...but we keep the unclamped value
 
     def _offscreen(self, t: float, pos):
