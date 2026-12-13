@@ -30,6 +30,7 @@ class Engine:
         self.visible = 0
         self.estimated = False
         self.pointer: tuple[float, float] | None = None
+        self.relative = False
         self.frames = 0
         self.moves = 0                # number of cursor moves actually sent to the virtual mouse
         self.last_frame = self.last_pointer = None   # time.monotonic() of the last frame / position
@@ -47,12 +48,14 @@ class Engine:
         self._last_pos = None
 
     @staticmethod
-    def _compile(table: dict) -> dict[str, int]:
-        """Button name -> key code. Unknown key names are skipped with a warning, never fatal."""
+    def _compile(table: dict) -> dict:
+        """Button name -> key code, or the special action "resync" (relative mode only).
+
+        Unknown key names are skipped with a warning, never fatal."""
         out = {}
         for btn, key in table.items():
             try:
-                out[btn] = resolve_key(key)
+                out[btn] = "resync" if str(key).lower() == "resync" else resolve_key(key)
             except ValueError as e:
                 print(f"wiilightgun: ignoring mapping {btn} = {key!r}: {e}", file=sys.stderr)
         return out
@@ -65,13 +68,19 @@ class Engine:
             self.calibration = get_calibration(self.src.uniq)
         if self.calibration is None:
             raise RuntimeError("no-calibration")
+        out = self.cfg["output"]
+        mode = str(out.get("mode", "absolute")).lower()
+        counts = float(out.get("relative_counts", 1920))
+        aspect = float(getattr(self.calibration, "aspect", 16 / 9))
+        self.relative = mode == "relative"
         if self.dry:
-            self.dev = NullDevices()
+            self.dev = NullDevices(mode, counts, aspect)
         else:
-            codes = set(self._map.values()) | set(self._map_minus.values()) | set(self._stick_keys.values())
+            codes = {c for c in set(self._map.values()) | set(self._map_minus.values()) if isinstance(c, int)}
+            codes |= set(self._stick_keys.values())
             if self._off_code is not None:
                 codes.add(self._off_code)
-            self.dev = VirtualDevices(self.cfg["output"]["mouse_name"], self.cfg["output"]["keyboard_name"], codes)
+            self.dev = VirtualDevices(out["mouse_name"], out["keyboard_name"], codes, mode, counts, aspect)
         self.tracker.reset()
         self.src.add_listener(self.on_frame)
         self.running = True
@@ -124,7 +133,10 @@ class Engine:
         self.last_pointer = time.monotonic()
         rx, ry, rw, rh = self.calibration.region          # aimed screen -> virtual desktop
         cx, cy = min(max(self.pointer[0], 0.0), 1.0), min(max(self.pointer[1], 0.0), 1.0)
-        self.dev.move(rx + cx * rw, ry + cy * rh)           # the cursor stays on the screen edge
+        if self.relative:
+            self.dev.move(self.pointer[0], self.pointer[1])   # unclamped: lets the mouse pin itself to an edge
+        else:
+            self.dev.move(rx + cx * rw, ry + cy * rh)       # the cursor stays on the screen edge
         self.moves += 1
         return self.pointer                                 # ...but we keep the unclamped value
 
@@ -165,7 +177,10 @@ class Engine:
             if b == "minus":
                 continue
             code = table.get(b)
-            if code is not None:
+            if code == "resync":
+                p = self.pointer or (0.5, 0.5)
+                self.dev.resync(min(max(p[0], 0.0), 1.0), min(max(p[1], 0.0), 1.0))
+            elif code is not None:
                 self._held[b] = code
                 self.dev.key(code, True)
                 if code == self._fire and self.cfg["pointer"].get("rumble"):

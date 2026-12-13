@@ -310,10 +310,11 @@ class CameraView(QWidget):
 # Main window
 # =========================================================================== #
 class MainWindow(QWidget):
-    def __init__(self, simulate: bool = False, preset: str | None = None):
+    def __init__(self, simulate: bool = False, presets: list[str] | None = None, counts: float | None = None):
         super().__init__()
         self.simulate = simulate
-        self.preset = preset            # e.g. "hotd" (see presets.py)
+        self.presets = presets or []    # e.g. ["hotd"] (see presets.py)
+        self.counts = counts
         self.cfg = config.load_config()
         self.bridge = Bridge()
         if simulate:
@@ -495,9 +496,12 @@ class MainWindow(QWidget):
         else:
             try:
                 self.cfg = config.load_config()
-                if self.preset:
+                if self.presets:
                     from .presets import apply_preset
-                    self.cfg = apply_preset(self.cfg, self.preset)
+                    for name in self.presets:
+                        self.cfg = apply_preset(self.cfg, name)
+                if self.counts:
+                    self.cfg["output"]["relative_counts"] = self.counts
                 self.engine = Engine(self.src, self.cfg, dry_run=False)
                 self.engine.set_smoothing(self.sld.value() / 100)
                 self.engine.start()
@@ -517,11 +521,12 @@ class MainWindow(QWidget):
         e.accept()
 
 
-def run_gui(simulate: bool = False, calibrate: bool = False, preset: str | None = None) -> int:
+def run_gui(simulate: bool = False, calibrate: bool = False, presets: list[str] | None = None,
+            counts: float | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("wiilightgun")
     app.setDesktopFileName("wiilightgun")
-    w = MainWindow(simulate=simulate, preset=preset)
+    w = MainWindow(simulate=simulate, presets=presets, counts=counts)
     w.show()
     if calibrate:
         QTimer.singleShot(300, w.open_wizard)

@@ -25,6 +25,8 @@ margin = 0.10     # distance of the targets from the screen edge (0.10 to 0.25);
 [output]
 mouse_name    = "LightgunMouse"
 keyboard_name = "WiimoteButtons"
+# Relative mouse (for games that ignore absolute positions): enable with `wiilightgun run --relative`.
+relative_counts = 1920   # mouse movement that crosses the screen width; tune it per game (--counts N)
 
 # Optional: click automatically when the pointer leaves the screen (e.g. reload by raising or
 # lowering the gun). "" disables it. `wiilightgun run --hotd` enables it with mouse_right.

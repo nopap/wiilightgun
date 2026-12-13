@@ -11,6 +11,12 @@ PRESETS = {
         # Pointer leaves the screen (gun raised or lowered) -> right click = reload
         "offscreen": {"click": "mouse_right"},
     },
+    # Games that read mouse *movement* and ignore absolute positions (opt-in: less precise than absolute)
+    "relative": {
+        "output": {"mode": "relative"},
+        # "-" + "Home" pushes the game cursor back into the corner to re-synchronise it
+        "buttons_minus": {"home": "resync"},
+    },
 }
 
 

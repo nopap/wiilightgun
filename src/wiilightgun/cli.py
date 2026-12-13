@@ -82,14 +82,26 @@ def _child_env() -> dict:
     return env
 
 
+def _presets(a) -> list[str]:
+    return [n for n in ("hotd", "relative") if getattr(a, n, False)]
+
+
+def _cfg_for(a) -> dict:
+    """User config + the presets selected on the command line."""
+    from .presets import apply_preset
+    cfg = config.load_config()
+    for name in _presets(a):
+        cfg = apply_preset(cfg, name)
+    if getattr(a, "counts", None):
+        cfg["output"]["relative_counts"] = a.counts
+    return cfg
+
+
 def cmd_run(a) -> int:
     """The pointer is a bonus: when given a command, the game starts no matter what."""
     from .engine import Engine
     cmd = (a.command[1:] if a.command and a.command[0] == "--" else a.command) or None
-    cfg = config.load_config()
-    if a.hotd:
-        from .presets import apply_preset
-        cfg = apply_preset(cfg, "hotd")
+    cfg = _cfg_for(a)
     if a.simulate:
         from .sim import SimWiimote
         src = SimWiimote()
@@ -99,6 +111,8 @@ def cmd_run(a) -> int:
     src.add_status_listener(lambda ok, msg: _log("Wiimote connectée." if ok else f"Wiimote : {msg or 'déconnectée'}"))
     if a.hotd:
         _log("Preset HOTD : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique hors écran (recharge).")
+    if a.relative:
+        _log(f"Mode relatif : {cfg['output']['relative_counts']} unités pour traverser l'écran ; « − » + « Home » recale le viseur.")
     src.on_error = lambda m: _log("Erreur interne :\n" + m)
     src.start()
     _log(f"wiilightgun {__version__} — jeu : {cmd[0] if cmd else '(aucun)'}")
@@ -188,7 +202,7 @@ def cmd_run(a) -> int:
 
 def cmd_gui(a) -> int:
     from .gui import run_gui
-    return run_gui(simulate=a.simulate, calibrate=a.calibrate, preset="hotd" if a.hotd else None)
+    return run_gui(simulate=a.simulate, calibrate=a.calibrate, presets=_presets(a), counts=a.counts)
 
 
 def cmd_config(a) -> int:
@@ -208,11 +222,17 @@ def main(argv=None) -> int:
     g = sub.add_parser("gui", help="interface graphique (défaut)")
     g.add_argument("--calibrate", action="store_true", help="ouvre directement l'assistant")
     g.add_argument("--simulate", action="store_true", help="Wiimote simulée : la souris joue le rôle du pistolet")
+    g.add_argument("--relative", action="store_true",
+                 help="souris relative (jeux qui ignorent la position absolue) ; moins précis que l'absolu")
+    g.add_argument("--counts", type=float, default=None, help="mode relatif : unités souris pour traverser l'écran")
     g.add_argument("--hotd", action="store_true", help="preset The House of the Dead: Remake : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     g.set_defaults(fn=cmd_gui)
     r = sub.add_parser("run", help="pointeur sans interface ; « run -- jeu » le lance et s'arrête avec lui")
     r.add_argument("--wait", type=float, default=4, help="secondes d'attente du pointeur avant de lancer le jeu")
     r.add_argument("--simulate", action="store_true")
+    r.add_argument("--relative", action="store_true",
+                 help="souris relative (jeux qui ignorent la position absolue) ; moins précis que l'absolu")
+    r.add_argument("--counts", type=float, default=None, help="mode relatif : unités souris pour traverser l'écran")
     r.add_argument("--hotd", action="store_true", help="preset The House of the Dead: Remake : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     r.add_argument("command", nargs=argparse.REMAINDER)
     r.set_defaults(fn=cmd_run)

@@ -43,3 +43,10 @@ def test_steam_environment_is_restored_for_the_game(monkeypatch):
 def test_hotd_flag_is_accepted_and_logged(monkeypatch, tmp_path):
     assert run(["run", "--simulate", "--hotd", "--wait", "0.2", "--", sys.executable, "-c", "pass"], monkeypatch, tmp_path) == 0
     assert "HOTD" in (tmp_path / "cache" / "wiilightgun" / "run.log").read_text()
+
+
+def test_relative_flag_is_accepted_and_logged(monkeypatch, tmp_path):
+    code = run(["run", "--simulate", "--relative", "--counts", "2400", "--wait", "0.2", "--", sys.executable, "-c", "pass"],
+               monkeypatch, tmp_path)
+    assert code == 0
+    assert "2400" in (tmp_path / "cache" / "wiilightgun" / "run.log").read_text()

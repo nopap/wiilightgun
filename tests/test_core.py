@@ -327,7 +327,7 @@ def test_offscreen_click_is_released_on_stop_and_disabled_by_default():
 
 def test_unknown_key_in_config_is_ignored_not_fatal(capsys):
     cfg = load_config()
-    cfg["buttons_minus"]["home"] = "resync"                     # leftover from an old config
+    cfg["buttons_minus"]["home"] = "frobnicate"                 # a typo / key that does not exist
     sim = SimWiimote(seed=46)
     cal, _ = calibrated(sim)
     eng = Engine(sim, cfg, calibration=cal, dry_run=True)
@@ -394,3 +394,101 @@ def test_non_finite_position_does_not_break_the_engine():
         eng.on_frame(sim.frame())
     assert eng.moves > moves and abs(eng.dev.pos[0] - 0.5) < 0.02
     eng.stop()
+
+
+# ---- relative mouse mode (opt-in, --relative) ---------------------------------------------------------
+class GameCursor:
+    """A game cursor driven by relative mouse events and clamped to the screen, like real games do."""
+    def __init__(self, counts_w, aspect, start=(0.37, 0.61), drop=0.0, seed=0):
+        self.cw, self.ch = counts_w, counts_w / aspect
+        self.x, self.y = start                      # unknown starting position
+        self.drop, self.rng = drop, random.Random(seed)
+    def __call__(self, dx, dy):
+        if self.rng.random() < self.drop:           # the game missed this event
+            return
+        self.x = min(max(self.x + dx / self.cw, 0.0), 1.0)
+        self.y = min(max(self.y + dy / self.ch, 0.0), 1.0)
+
+
+def test_relative_mouse_syncs_with_the_game_cursor_and_does_not_drift():
+    from wiilightgun.output import RelativeMouse
+    game = GameCursor(1920, 16 / 9)
+    rm = RelativeMouse(game, 1920, 16 / 9)
+    rng = random.Random(3)
+    aim = (0.5, 0.5)
+    rm.move(*aim)
+    assert abs(game.x - 0.5) < 1e-3 and abs(game.y - 0.5) < 1e-3     # the resync found the cursor
+    for _ in range(2000):                                            # lots of small moves, some beyond the edges
+        aim = (aim[0] + rng.uniform(-0.03, 0.03), aim[1] + rng.uniform(-0.03, 0.03))
+        aim = (min(max(aim[0], -0.1), 1.1), min(max(aim[1], -0.1), 1.1))
+        rm.move(*aim)
+        assert abs(game.x - min(max(aim[0], 0), 1)) < 2e-3 and abs(game.y - min(max(aim[1], 0), 1)) < 2e-3
+
+
+def test_relative_mouse_heals_lost_events_when_aiming_off_screen():
+    from wiilightgun.output import RelativeMouse
+    game = GameCursor(1920, 16 / 9, drop=0.5, seed=5)               # the game misses half of the events
+    rm = RelativeMouse(game, 1920, 16 / 9)
+    rm.move(0.5, 0.5)
+    for k in range(160):
+        rm.move(0.5 + 0.35 * math.sin(k / 4), 0.5 + 0.3 * math.cos(k / 5))
+    assert abs(game.x - rm.pos[0]) > 0.03 or abs(game.y - rm.pos[1]) > 0.03   # it has drifted...
+    game.drop = 0.0
+    rm.move(-0.1, 0.5)                                              # ...a gesture beyond the left edge pins x again
+    rm.move(0.5, 0.5)
+    assert abs(game.x - 0.5) < 2e-3
+    rm.move(0.5, 1.12); rm.move(0.5, 0.5)                           # and the same for y
+    assert abs(game.y - 0.5) < 2e-3
+
+
+def test_relative_mouse_manual_resync_and_fractions():
+    from wiilightgun.output import RelativeMouse
+    game = GameCursor(1000, 2.0)
+    rm = RelativeMouse(game, 1000, 2.0)
+    rm.move(0.5, 0.5)
+    game.x, game.y = 0.9, 0.1                                       # the game moved the cursor on its own (menu)
+    rm.resync(0.25, 0.75)
+    assert abs(game.x - 0.25) < 2e-3 and abs(game.y - 0.75) < 2e-3
+    total = 0
+    for _ in range(1000):                                           # 0.0004 of a screen = 0.4 count: must not vanish
+        rm.move(0.25 + (_ + 1) * 0.0004, 0.75)
+    assert abs(game.x - (0.25 + 0.4)) < 2e-3
+
+
+def test_engine_relative_preset_and_resync_button():
+    from wiilightgun.presets import apply_preset
+    cfg = apply_preset(load_config(), "relative")
+    sim = SimWiimote(seed=71, distance=3.6)
+    cal, _ = calibrated(sim)
+    eng = Engine(sim, cfg, calibration=cal, dry_run=True)
+    eng.start()
+    assert eng.relative and eng.dev.rel is not None
+    sim.set_aim(0.3, 0.4)
+    for _ in range(5):
+        eng.on_frame(sim.frame())
+    n = len(eng.dev.deltas)
+    assert n > 0
+    sim.press("minus"); eng.on_frame(sim.frame())
+    sim.press("home"); eng.on_frame(sim.frame())            # "-" + "Home" = resync, no key sent
+    assert len(eng.dev.deltas) > n and eng.dev.log == []
+    eng.stop()
+    # default engine stays absolute
+    plain = Engine(sim, load_config(), calibration=cal, dry_run=True)
+    plain.start()
+    assert not plain.relative and plain.dev.rel is None
+    plain.stop()
+
+
+def test_presets_combine_and_calibration_remembers_aspect():
+    from wiilightgun.presets import apply_preset
+    cfg = apply_preset(apply_preset(load_config(), "hotd"), "relative")
+    assert cfg["buttons"]["one"] == "1" and cfg["output"]["mode"] == "relative" and cfg["offscreen"]["click"]
+    cs = CalibrationSession(aspect=21 / 9)
+    sim = SimWiimote(seed=72, distance=3.6)
+    t = 0.0
+    for tx, ty in cs.targets:
+        sim.set_aim(tx, ty)
+        for _ in range(30):
+            f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
+        assert cs.capture(t)
+    assert abs(cs.fit().aspect - 21 / 9) < 1e-9

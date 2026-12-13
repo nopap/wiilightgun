@@ -261,6 +261,7 @@ class Calibration:
     created: str = ""
     # area of the aimed screen within the virtual desktop (0..1), for multi-monitor
     region: tuple = (0.0, 0.0, 1.0, 1.0)
+    aspect: float = 16 / 9            # width / height of the calibrated screen (used by the relative mouse mode)
 
     def screen_pos(self, uv) -> tuple[float, float] | None:
         r = apply_h(np.array(self.matrix), uv)
@@ -280,6 +281,7 @@ def fit_calibration(uvs, targets, aspect: float = 16 / 9) -> Calibration:
         rms=float(math.sqrt(np.mean(np.square(errs)))),
         worst=int(np.argmax(errs)),
         errors=[float(e) for e in errs],
+        aspect=float(aspect),
     )
 
 

@@ -12,7 +12,7 @@ Bazzite. Same principle (4 IR LEDs around the screen + homography), but built ar
 | Smoothing | exponential | **One-Euro** (steady when still, no lag when moving) |
 | Only 3 LEDs visible | P3P (experimental) | the 4th LED is reconstructed |
 | Steam | — | `wiilightgun-steam %command%` (the game always starts) |
-| Game presets | — | `--hotd` (The House of the Dead: Remake) |
+| Game presets | — | `--hotd` (The House of the Dead: Remake), `--relative` (games that read mouse movement) |
 
 ## Install (Bazzite)
 
@@ -124,6 +124,29 @@ The same click can be enabled for any game without the preset, in the config fil
 click = "mouse_right"
 ```
 
+### Games that ignore the pointer: `--relative`
+
+Some games read mouse *movement* (typically the ones with a "raw input" option) and ignore the absolute
+position our virtual mouse sends: the real mouse moves the cursor, the gun does not. For those, opt in:
+
+    /home/YOUR_NAME/.local/bin/wiilightgun-steam --relative %command%
+    /home/YOUR_NAME/.local/bin/wiilightgun-steam --relative --counts 2400 %command%
+
+(or `wiilightgun run --relative`, `wiilightgun gui --relative`; it combines with `--hotd`). It is **off by
+default** because it is less precise than the absolute mode.
+
+* At the first move wiilightgun pushes the game cursor into the top-left corner (the game clamps it there) so
+  it knows where it is, then moves it by the difference between two aim positions.
+* **Self-healing:** each time you aim clearly beyond a screen edge, the cursor is pushed once more against
+  that edge, which cancels any drift (so reload gestures, or just aiming off-screen, re-synchronise it).
+  **"−" + "Home"** forces a re-synchronisation (e.g. after a menu or a level change).
+* **Sensitivity:** `--counts N` (config: `[output] relative_counts`, default 1920) is the mouse movement that
+  crosses the screen width. Tune it per game: if the game cursor reaches the edge *before* your aim does,
+  lower it; if it stops short, raise it.
+* Prefer the game's **raw input** setting when it has one: it bypasses the desktop's pointer acceleration, which
+  otherwise makes the cursor drift away from the aim (on KDE you can also set the "LightgunMouse" device to a
+  flat acceleration profile in System Settings → Mouse).
+
 ## Configuration
 
 `~/.config/wiilightgun/config.toml` (`wiilightgun config` creates it): smoothing, rumble, calibration target
@@ -165,6 +188,6 @@ Note: command-line and log messages are currently in French; the GUI follows the
 * IR sensitivity is fixed by the kernel driver (not adjustable, unlike the original).
 * No Joy-Con, Quest, Balance Board, no 2-LED (sensor bar) mode, no accelerometer correction: start with the
   gun roughly upright (the tracking then handles roll).
-* The virtual mouse is *absolute* (uinput): fine under X11/XWayland; under Wayland/gamescope it depends on
-  the game. Games that lock the cursor and read relative movement ignore it (see `--hotd` above).
+* The virtual mouse is *absolute* (uinput) by default: fine under X11/XWayland; under Wayland/gamescope it
+  depends on the game. Games that read relative movement ignore it: use `--relative` (less precise).
 * Multi-monitor: the screen chosen in the window is mapped into the virtual desktop.
