@@ -22,6 +22,9 @@ degraded_tracking = true   # keep following the aim with only 1-2 LEDs in view (
 [calibration]
 margin = 0.10     # distance of the targets from the screen edge (0.10 to 0.25); raise it if LEDs leave the view in the corners
 
+[logging]
+enabled = false   # true: write diagnostics to ~/.cache/wiilightgun/run.log (and to stderr). Or run with --log.
+
 [output]
 mouse_name    = "LightgunMouse"
 keyboard_name = "WiimoteButtons"

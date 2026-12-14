@@ -55,7 +55,7 @@ game (simulation):
 
 Rule of thumb: distance ≥ 3.6 × the screen height (LEDs flush with the bezel).
 
-**Closer than that**, the pointer would freeze near the top/bottom edges (the log says "pointer lost: 1 LED
+**Closer than that**, the pointer would freeze near the top/bottom edges (with logging enabled the log says "Pointer lost: 1 LED(s)
 seen"). With `degraded_tracking = true` (default, `[pointer]` in the config) wiilightgun keeps following the
 aim with only 2 LEDs (rotation + scale from the last complete frame) or 1 LED (translation). In simulation at
 2 m on a 55″ screen this raises the covered share of the screen from 63 % to 77 % with 0.1–0.3 % error; the
@@ -85,8 +85,8 @@ prints it):
     /home/YOUR_NAME/.local/bin/wiilightgun-steam %command%
 
 The game **always starts**, even if the Wiimote is missing, not calibrated or `/dev/uinput` is refused: the
-pointer starts as soon as it can and stops with the game. Messages go to `~/.cache/wiilightgun/run.log`
-(Steam hides the output of launch options). The `wiilightgun-steam` script isolates Python from Steam's
+pointer starts as soon as it can and stops with the game. Diagnostics can be written to a log file (disabled
+by default, see [Logging](#logging)), because Steam hides the output of launch options. The `wiilightgun-steam` script isolates Python from Steam's
 `LD_PRELOAD` / `LD_LIBRARY_PATH`, and the game gets them back untouched. Calibrate in Desktop mode; Game
 mode (gamescope) uses the saved calibration.
 
@@ -167,26 +167,41 @@ default** because it is less precise than the absolute mode.
 margin, degraded tracking, button mapping (alternative layer while holding "−"), automatic off-screen click. Calibrations are
 stored per Wiimote in `calibration.json`. Unknown key names in the mapping are ignored with a warning.
 
+## Logging
+
+Logging is **disabled by default**: nothing is written and nothing is printed by `wiilightgun run`. To enable it,
+edit `~/.config/wiilightgun/config.toml` (`wiilightgun config` creates it) and set:
+
+```toml
+[logging]
+enabled = true
+```
+
+or enable it for a single run with `--log` (for Steam: `wiilightgun-steam --log %command%`). Messages are then
+written to `~/.cache/wiilightgun/run.log` (rotated at 1 MB) and printed to stderr when run from a terminal.
+Set `enabled = false` again to turn it off.
+
 ## Troubleshooting
 
 `wiilightgun doctor` checks the kernel driver, `/dev/uinput`, BlueZ and the IR camera. When the pointer
-does not move in a game, read `~/.cache/wiilightgun/run.log`:
+does not move in a game, [enable logging](#logging) and read `~/.cache/wiilightgun/run.log`:
 
 | Message | Cause |
 |---|---|
-| no calibration | run `wiilightgun gui --calibrate` |
-| Wiimote not connected | press a button on the Wiimote, see `doctor` |
-| virtual mouse impossible | `/dev/uinput` is not accessible: udev rule from `install.sh`, then reboot |
-| no position computed: N LEDs seen | the 4 LEDs are not visible: aim at the screen |
-| pointer lost / no more frames | LEDs switched off or out of view / Wiimote asleep or disconnected |
-| the pointer is moving | wiilightgun works: the game ignores the virtual mouse |
+| `No calibration` | run `wiilightgun gui --calibrate` |
+| `Wiimote: waiting` (never `Wiimote connected`) | press a button on the Wiimote, see `doctor` |
+| `Cannot create the virtual mouse` | `/dev/uinput` is not accessible: udev rule from `install.sh`, then reboot |
+| `No position computed: N LED(s) seen` | the 4 LEDs are not visible: aim at the screen |
+| `Pointer lost` / `No more frames from the Wiimote` | LEDs switched off or out of view / Wiimote asleep or disconnected |
+| `[heartbeat]` lines keep changing, yet the game does not react | wiilightgun works: the game ignores the virtual mouse |
 
 While the game runs, a `[heartbeat]` line is written to the log every 5 s (`frames`, `moves`, last pointer
 position, LEDs seen). If the crosshair freezes but `moves` keeps increasing and the position keeps changing,
 wiilightgun is still sending positions and the problem is between the virtual mouse and the game (focus,
 cursor lock, Steam Input); if the numbers stop, the problem is on the Wiimote / LED side.
 
-Note: command-line and log messages are currently in French; the GUI follows the system language (FR/EN).
+Note: the command-line help and the `doctor` output are currently in French; the GUI follows the system
+language (FR/EN). Log messages are in English.
 
 ## Simulation mode (no hardware)
 
@@ -195,10 +210,6 @@ Note: command-line and log messages are currently in French; the GUI follows the
 
 ## Known limitations
 
-* **Developed without access to a Wiimote**: the maths and the interface are tested in simulation (no
-  Bluetooth or uinput in the development environment). The evdev/uinput layer follows the kernel documentation
-  and has since been confirmed working by a user on Bazzite. Open an issue with the output of
-  `wiilightgun doctor` if something is wrong.
 * IR sensitivity is fixed by the kernel driver (not adjustable, unlike the original).
 * No Joy-Con, Quest, Balance Board, no 2-LED (sensor bar) mode, no accelerometer correction: start with the
   gun roughly upright (the tracking then handles roll).

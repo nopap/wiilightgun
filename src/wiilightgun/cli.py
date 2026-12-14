@@ -53,8 +53,15 @@ def _log_path():
     return os.path.join(base, "wiilightgun", "run.log")
 
 
+_LOG_ON = False   # logging is off unless enabled in the config ([logging] enabled) or with --log
+
+
 def _log(msg: str, echo: bool = True):
-    """Print AND append to ~/.cache/wiilightgun/run.log (Steam hides the output of launch options)."""
+    """Print AND append to ~/.cache/wiilightgun/run.log (Steam hides the output of launch options).
+
+    Does nothing unless logging is enabled."""
+    if not _LOG_ON:
+        return
     line = f"{time.strftime('%H:%M:%S')} {msg}"
     if echo:
         print(line, file=sys.stderr, flush=True)
@@ -102,22 +109,24 @@ def cmd_run(a) -> int:
     from .engine import Engine
     cmd = (a.command[1:] if a.command and a.command[0] == "--" else a.command) or None
     cfg = _cfg_for(a)
+    global _LOG_ON
+    _LOG_ON = bool(cfg.get("logging", {}).get("enabled")) or a.log
     if a.simulate:
         from .sim import SimWiimote
         src = SimWiimote()
     else:
         from .wiimote import Wiimote
         src = Wiimote(grab=bool(cfg["pointer"]["grab"]))
-    src.add_status_listener(lambda ok, msg: _log("Wiimote connectée." if ok else f"Wiimote : {msg or 'déconnectée'}"))
+    src.add_status_listener(lambda ok, msg: _log("Wiimote connected." if ok else f"Wiimote: {msg or 'disconnected'}"))
     if a.hotd:
-        _log("Preset HOTD : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique hors écran (recharge).")
+        _log("HOTD preset: 1/2 -> keys 1/2, A -> key 5, automatic right click when the pointer leaves the screen (reload).")
     if a.blueestate:
-        _log("Preset Blue Estate : souris relative, A -> clic milieu, clic droit automatique hors écran (recharge).")
+        _log("Blue Estate preset: relative mouse, A -> middle click, automatic right click when the pointer leaves the screen (reload).")
     if a.relative or a.blueestate:
-        _log(f"Mode relatif : {cfg['output']['relative_counts']} unités pour traverser l'écran ; « − » + « Home » recale le viseur.")
-    src.on_error = lambda m: _log("Erreur interne :\n" + m)
+        _log(f"Relative mode: {cfg['output']['relative_counts']} counts to cross the screen; '-' + 'Home' re-synchronises the cursor.")
+    src.on_error = lambda m: _log("Internal error:\n" + m)
     src.start()
-    _log(f"wiilightgun {__version__} — jeu : {cmd[0] if cmd else '(aucun)'}")
+    _log(f"wiilightgun {__version__} - game: {cmd[0] if cmd else '(none)'}")
     stop = threading.Event()
     state = {"eng": None}
 
@@ -134,37 +143,37 @@ def cmd_run(a) -> int:
             if src.connected and state["eng"] is None:
                 cal = config.get_calibration(src.uniq)
                 if cal is None:
-                    warn("cal", "Aucune calibration : lancez « wiilightgun gui --calibrate » (le jeu démarre sans pointeur).")
+                    warn("cal", "No calibration: run `wiilightgun gui --calibrate` (the game starts without the pointer).")
                 else:
                     try:
                         eng = Engine(src, cfg, calibration=cal)
                         eng.start()
                         state["eng"] = eng
                         t_engine = time.monotonic()
-                        _log("Pointeur actif (souris virtuelle créée).")
+                        _log("Pointer active (virtual mouse created).")
                     except Exception as e:  # noqa: BLE001
-                        warn("uinput", f"Souris virtuelle impossible : {e} — voir install.sh (règle udev).")
+                        warn("uinput", f"Cannot create the virtual mouse: {e} - see install.sh (udev rule).")
             eng = state["eng"]
             if eng is not None:   # diagnostics: why is the cursor not moving (any more)?
                 now = time.monotonic()
                 if eng.pointer is None and now - t_engine > 5:
-                    warn("noled0", f"Aucune position calculée : {eng.visible} LED vue(s) sur 4 — visez l'écran ; voir « wiilightgun doctor ».")
+                    warn("noled0", f"No position computed: {eng.visible} LED(s) seen out of 4 - aim at the screen; see `wiilightgun doctor`.")
                 kind, secs = eng.health(now)
                 if kind != last_health[0]:
                     if kind == "silent":
-                        _log(f"Plus aucune image de la Wiimote depuis {secs:.0f} s (connectée : {src.connected}) : "
-                             "Wiimote endormie/déconnectée ? Appuyez sur un bouton.")
+                        _log(f"No more frames from the Wiimote for {secs:.0f} s (connected: {src.connected}): "
+                             "Wiimote asleep or disconnected? Press a button.")
                     elif kind == "lost":
-                        _log(f"Pointeur perdu depuis {secs:.0f} s : {eng.visible} LED vue(s) sur 4 — LED éteintes ou hors champ ?")
+                        _log(f"Pointer lost for {secs:.0f} s: {eng.visible} LED(s) seen out of 4 - LEDs off or out of view?")
                     elif last_health[0] != "ok":
-                        _log("Pointeur retrouvé.")
+                        _log("Pointer recovered.")
                     last_health[0] = kind
             if eng is not None and time.monotonic() - last_beat[0] >= 5:
                 # heartbeat (file only): tells whether wiilightgun is still sending positions when a game freezes
                 last_beat[0] = time.monotonic()
                 ptr = f"({eng.pointer[0]:.3f}, {eng.pointer[1]:.3f})" if eng.pointer else "-"
-                _log(f"[heartbeat] frames={eng.frames} moves={eng.moves} pointeur={ptr} LED={eng.visible}/4 "
-                     f"etat={eng.health(time.monotonic())[0]}", echo=False)
+                _log(f"[heartbeat] frames={eng.frames} moves={eng.moves} pointer={ptr} LEDs={eng.visible}/4 "
+                     f"state={eng.health(time.monotonic())[0]}", echo=False)
             stop.wait(0.5)
 
     threading.Thread(target=supervise, daemon=True, name="supervisor").start()
@@ -179,11 +188,11 @@ def cmd_run(a) -> int:
             while state["eng"] is None and time.monotonic() - t0 < a.wait and not stop.is_set():
                 time.sleep(0.1)
             if state["eng"] is None:
-                _log("Pointeur pas encore prêt (Wiimote absente ?) : le jeu démarre, le pointeur s'activera dès que possible.")
+                _log("Pointer not ready yet (Wiimote missing?): starting the game anyway; the pointer starts as soon as it can.")
             try:
                 proc = subprocess.Popen(cmd, env=_child_env())
             except OSError as e:
-                _log(f"Impossible de lancer {cmd[0]!r} : {e}")
+                _log(f"Cannot start {cmd[0]!r}: {e}")
                 return 127
             while proc.poll() is None and not stop.is_set():
                 time.sleep(0.2)
@@ -192,7 +201,7 @@ def cmd_run(a) -> int:
             rc = proc.wait()
         else:
             if not src.connected:
-                _log("En attente de la Wiimote… (appuyez sur un bouton, ou 1+2)")
+                _log("Waiting for the Wiimote... (press a button, or 1+2)")
             stop.wait()
     finally:
         stop.set()
@@ -234,6 +243,7 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="pointeur sans interface ; « run -- jeu » le lance et s'arrête avec lui")
     r.add_argument("--wait", type=float, default=4, help="secondes d'attente du pointeur avant de lancer le jeu")
     r.add_argument("--simulate", action="store_true")
+    r.add_argument("--log", action="store_true", help="enable logging for this run (see [logging] in the config)")
     r.add_argument("--relative", action="store_true",
                  help="souris relative (jeux qui ignorent la position absolue) ; moins précis que l'absolu")
     r.add_argument("--counts", type=float, default=None, help="mode relatif : unités souris pour traverser l'écran")

@@ -25,5 +25,5 @@ echo "OK. Appairez la Wiimote (Bluetooth), puis : wiilightgun doctor   et   wiil
 echo "Option de lancement Steam (chemin complet, Steam n'a pas ~/.local/bin dans son PATH) :"
 echo "    $HOME/.local/bin/wiilightgun-steam %command%"
 echo "House of the Dead Remake :  $HOME/.local/bin/wiilightgun-steam --hotd %command%"
-echo "En cas de souci : cat ~/.cache/wiilightgun/run.log"
+echo "En cas de souci : activez les logs ([logging] enabled = true dans ~/.config/wiilightgun/config.toml, ou --log), puis : cat ~/.cache/wiilightgun/run.log"
 echo "(si « wiilightgun » est introuvable : ajoutez ~/.local/bin au PATH)"

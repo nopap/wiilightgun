@@ -1,5 +1,5 @@
 #!/bin/sh
-# Steam launch option:   /full/path/to/wiilightgun-steam [--hotd | --blueestate | --relative] [--counts N] %command%
+# Steam launch option:   /full/path/to/wiilightgun-steam [--hotd | --blueestate | --relative] [--counts N] [--log] %command%
 #
 # Examples:
 #   /home/me/.local/bin/wiilightgun-steam %command%
@@ -16,6 +16,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --hotd) RUN_ARGS="$RUN_ARGS --hotd"; shift ;;
         --blueestate) RUN_ARGS="$RUN_ARGS --blueestate"; shift ;;
+        --log) RUN_ARGS="$RUN_ARGS --log"; shift ;;
         --relative) RUN_ARGS="$RUN_ARGS --relative"; shift ;;
         --counts) RUN_ARGS="$RUN_ARGS --counts $2"; shift 2 ;;
         --wait) RUN_ARGS="$RUN_ARGS --wait $2"; shift 2 ;;
@@ -27,7 +28,7 @@ done
 export WLG_LD_PRELOAD="${LD_PRELOAD-}" WLG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
 unset LD_PRELOAD LD_LIBRARY_PATH
 if [ ! -x "$BIN" ]; then
-    echo "wiilightgun introuvable ($BIN) : le jeu démarre sans pointeur." >&2
+    echo "wiilightgun not found ($BIN): starting the game without the pointer." >&2
     # restore the environment we cleaned, then start the game on its own
     [ -n "$WLG_LD_PRELOAD" ] && export LD_PRELOAD="$WLG_LD_PRELOAD"
     [ -n "$WLG_LD_LIBRARY_PATH" ] && export LD_LIBRARY_PATH="$WLG_LD_LIBRARY_PATH"
