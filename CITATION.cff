@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+authors:
+  - alias: "nopap"
+title: "wiilightgun 2 — Wiimote light gun for Linux (Bazzite / Steam)"
+version: 2.0.0
+date-released: 2026-12-14
+url: "https://github.com/nopap/wiilightgun"
