@@ -50,3 +50,9 @@ def test_relative_flag_is_accepted_and_logged(monkeypatch, tmp_path):
                monkeypatch, tmp_path)
     assert code == 0
     assert "2400" in (tmp_path / "cache" / "wiilightgun" / "run.log").read_text()
+
+
+def test_blueestate_flag_is_accepted_and_logged(monkeypatch, tmp_path):
+    assert run(["run", "--simulate", "--blueestate", "--wait", "0.2", "--", sys.executable, "-c", "pass"], monkeypatch, tmp_path) == 0
+    log = (tmp_path / "cache" / "wiilightgun" / "run.log").read_text()
+    assert "Blue Estate" in log and "relatif" in log.lower()

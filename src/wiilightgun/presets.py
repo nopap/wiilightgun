@@ -17,6 +17,13 @@ PRESETS = {
         # "-" + "Home" pushes the game cursor back into the corner to re-synchronise it
         "buttons_minus": {"home": "resync"},
     },
+    # Blue Estate: relative mouse, A = middle click, pointer leaves the screen = right click (reload)
+    "blueestate": {
+        "output": {"mode": "relative"},
+        "buttons": {"a": "mouse_middle"},
+        "buttons_minus": {"home": "resync"},          # "-" + "Home" re-synchronises the game cursor
+        "offscreen": {"click": "mouse_right"},
+    },
 }
 
 

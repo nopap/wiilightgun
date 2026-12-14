@@ -1,5 +1,5 @@
 #!/bin/sh
-# Steam launch option:   /full/path/to/wiilightgun-steam [--hotd] [--relative [--counts N]] %command%
+# Steam launch option:   /full/path/to/wiilightgun-steam [--hotd | --blueestate | --relative] [--counts N] %command%
 #
 # Examples:
 #   /home/me/.local/bin/wiilightgun-steam %command%
@@ -15,6 +15,7 @@ RUN_ARGS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --hotd) RUN_ARGS="$RUN_ARGS --hotd"; shift ;;
+        --blueestate) RUN_ARGS="$RUN_ARGS --blueestate"; shift ;;
         --relative) RUN_ARGS="$RUN_ARGS --relative"; shift ;;
         --counts) RUN_ARGS="$RUN_ARGS --counts $2"; shift 2 ;;
         --wait) RUN_ARGS="$RUN_ARGS --wait $2"; shift 2 ;;

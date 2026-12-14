@@ -492,3 +492,30 @@ def test_presets_combine_and_calibration_remembers_aspect():
             f = sim.frame(); f.t = t; t += 0.01; cs.feed(f)
         assert cs.capture(t)
     assert abs(cs.fit().aspect - 21 / 9) < 1e-9
+
+
+# ---- --blueestate preset ---------------------------------------------------------------------------
+def test_blueestate_preset_relative_middle_click_and_offscreen_reload():
+    from evdev import ecodes
+    from wiilightgun.presets import apply_preset
+    cfg = apply_preset(load_config(), "blueestate")
+    assert cfg["output"]["mode"] == "relative" and cfg["buttons"]["a"] == "mouse_middle"
+    sim = SimWiimote(seed=81, distance=3.6, noise_px=0.2)
+    cal, _ = calibrated(sim)
+    eng = Engine(sim, cfg, calibration=cal, dry_run=True)
+    eng.start()
+    assert eng.relative and eng.dev.rel is not None
+    t = _run(sim, eng, (0.5, 0.5), 0.0, 30)
+    assert eng.dev.deltas and eng.dev.log == []                       # relative moves, no clicks while on screen
+    sim.press("a"); eng.on_frame(sim.frame()); sim.release("a"); eng.on_frame(sim.frame())
+    assert eng.dev.log == [(ecodes.BTN_MIDDLE, True), (ecodes.BTN_MIDDLE, False)]   # A = middle click
+    eng.dev.log.clear()
+    t = _run(sim, eng, (0.5, 1.15), t, 30)                            # gun lowered below the screen
+    assert eng.dev.log == [(ecodes.BTN_RIGHT, True), (ecodes.BTN_RIGHT, False)]     # one right click = reload
+    t = _run(sim, eng, (0.5, 0.5), t, 30)
+    t = _run(sim, eng, (-0.12, 0.5), t, 30)                           # and again after coming back
+    assert len([e for e in eng.dev.log if e[0] == ecodes.BTN_RIGHT]) == 4
+    n = len(eng.dev.deltas)
+    sim.press("minus"); eng.on_frame(sim.frame()); sim.press("home"); eng.on_frame(sim.frame())
+    assert len(eng.dev.deltas) > n                                     # "-" + "Home" re-synchronises the cursor
+    eng.stop()

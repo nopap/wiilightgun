@@ -12,7 +12,7 @@ Bazzite. Same principle (4 IR LEDs around the screen + homography), but built ar
 | Smoothing | exponential | **One-Euro** (steady when still, no lag when moving) |
 | Only 3 LEDs visible | P3P (experimental) | the 4th LED is reconstructed |
 | Steam | — | `wiilightgun-steam %command%` (the game always starts) |
-| Game presets | — | `--hotd` (The House of the Dead: Remake), `--relative` (games that read mouse movement) |
+| Game presets | — | `--hotd` (The House of the Dead: Remake), `--blueestate` (Blue Estate), `--relative` (games that read mouse movement) |
 
 ## Install (Bazzite)
 
@@ -123,6 +123,20 @@ The same click can be enabled for any game without the preset, in the config fil
 [offscreen]
 click = "mouse_right"
 ```
+
+### Blue Estate (`--blueestate`)
+
+    /home/YOUR_NAME/.local/bin/wiilightgun-steam --blueestate %command%
+
+| Wiimote | Sends |
+|---|---|
+| **B** | left click (fire) |
+| **A** | **middle click** |
+| pointer **leaves the screen** | automatic **right click** (reload by raising or lowering the gun) |
+
+It also switches to the **relative mouse** mode (see below), including the "−" + "Home" re-synchronisation, and
+accepts `--counts N` to tune the sensitivity. Enable the game's **raw input** setting. The off-screen click
+works as described for `--hotd`.
 
 ### Games that ignore the pointer: `--relative`
 

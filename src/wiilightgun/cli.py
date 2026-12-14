@@ -83,7 +83,7 @@ def _child_env() -> dict:
 
 
 def _presets(a) -> list[str]:
-    return [n for n in ("hotd", "relative") if getattr(a, n, False)]
+    return [n for n in ("hotd", "blueestate", "relative") if getattr(a, n, False)]
 
 
 def _cfg_for(a) -> dict:
@@ -111,7 +111,9 @@ def cmd_run(a) -> int:
     src.add_status_listener(lambda ok, msg: _log("Wiimote connectée." if ok else f"Wiimote : {msg or 'déconnectée'}"))
     if a.hotd:
         _log("Preset HOTD : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique hors écran (recharge).")
-    if a.relative:
+    if a.blueestate:
+        _log("Preset Blue Estate : souris relative, A -> clic milieu, clic droit automatique hors écran (recharge).")
+    if a.relative or a.blueestate:
         _log(f"Mode relatif : {cfg['output']['relative_counts']} unités pour traverser l'écran ; « − » + « Home » recale le viseur.")
     src.on_error = lambda m: _log("Erreur interne :\n" + m)
     src.start()
@@ -225,6 +227,8 @@ def main(argv=None) -> int:
     g.add_argument("--relative", action="store_true",
                  help="souris relative (jeux qui ignorent la position absolue) ; moins précis que l'absolu")
     g.add_argument("--counts", type=float, default=None, help="mode relatif : unités souris pour traverser l'écran")
+    g.add_argument("--blueestate", action="store_true",
+                 help="preset Blue Estate : souris relative, A -> clic milieu, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     g.add_argument("--hotd", action="store_true", help="preset The House of the Dead: Remake : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     g.set_defaults(fn=cmd_gui)
     r = sub.add_parser("run", help="pointeur sans interface ; « run -- jeu » le lance et s'arrête avec lui")
@@ -233,6 +237,8 @@ def main(argv=None) -> int:
     r.add_argument("--relative", action="store_true",
                  help="souris relative (jeux qui ignorent la position absolue) ; moins précis que l'absolu")
     r.add_argument("--counts", type=float, default=None, help="mode relatif : unités souris pour traverser l'écran")
+    r.add_argument("--blueestate", action="store_true",
+                 help="preset Blue Estate : souris relative, A -> clic milieu, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     r.add_argument("--hotd", action="store_true", help="preset The House of the Dead: Remake : 1/2 -> touches 1/2, A -> touche 5, clic droit automatique quand le pointeur sort de l'écran (recharge)")
     r.add_argument("command", nargs=argparse.REMAINDER)
     r.set_defaults(fn=cmd_run)
